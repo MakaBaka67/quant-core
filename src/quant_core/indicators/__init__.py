@@ -26,7 +26,7 @@ from quant_core.indicators.channel import (
     lowest,
     percentile_rank,
 )
-from quant_core.indicators.moving import ema, kama, ma, sma, wma
+from quant_core.indicators.moving import causal_ema, ema, exp_wma, kama, ma, sma, wma
 from quant_core.indicators.oscillator import cci, kdj, macd, rsi, wr
 from quant_core.indicators.qlib_compat import (
     qlib_corr,
@@ -102,6 +102,7 @@ __all__ = [
     "boll",
     "boll_width",
     "breakout_strength",
+    "causal_ema",
     "cci",
     "close_location_value",
     "close_open_ratio",
@@ -113,6 +114,7 @@ __all__ = [
     "dmi",
     "ema",
     "ema_seeded",
+    "exp_wma",
     "force_index",
     "garman_klass_volatility",
     "hhv",

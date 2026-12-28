@@ -11,6 +11,7 @@ from quant_core.execution.cost import (
     participation_impact,
     participation_impact_series,
     tiered_slippage,
+    trade_fee,
     turnover_cost,
 )
 from quant_core.execution.fills import fill_at_price, participation_fill
@@ -18,6 +19,7 @@ from quant_core.execution.liquidity import max_participation_weights
 from quant_core.execution.sizing import (
     filter_minimum_notional,
     round_lots,
+    round_tiered_lots,
     target_quantities,
     trade_deltas,
 )
@@ -32,8 +34,10 @@ __all__ = [
     "participation_impact",
     "participation_impact_series",
     "round_lots",
+    "round_tiered_lots",
     "target_quantities",
     "tiered_slippage",
     "trade_deltas",
+    "trade_fee",
     "turnover_cost",
 ]

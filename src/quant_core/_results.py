@@ -325,3 +325,71 @@ class FactorAttributionResult:
     factor_contributions: object
     r_squared: float
     residual_volatility: float
+
+
+@dataclass(frozen=True)
+class NeweyWestOLSResult:
+    """Result of an OLS regression with Bartlett/Newey-West HAC inference.
+
+    Attributes
+    ----------
+    params : np.ndarray
+        Estimated regression coefficients, shape ``(k,)``.
+    std_errors : np.ndarray
+        Newey-West HAC standard errors, shape ``(k,)``.
+    t_stats : np.ndarray
+        Coefficient t-statistics (``params / std_errors``), shape ``(k,)``.
+    p_values : np.ndarray
+        Two-sided Student-t p-values with ``df = max(1, n_obs - k)``.
+    residuals : np.ndarray
+        Regression residuals aligned to the input length (``NaN`` on masked
+        or non-finite rows).
+    r_squared : float
+        Goodness-of-fit R-squared over the fitted observations.
+    n_obs : int
+        Number of valid observations used to fit OLS.
+    maxlags : int
+        Bartlett kernel lag truncation parameter used for HAC covariance.
+    """
+
+    params: object
+    std_errors: object
+    t_stats: object
+    p_values: object
+    residuals: object
+    r_squared: float
+    n_obs: int
+    maxlags: int
+
+
+@dataclass(frozen=True)
+class OptionGreeks:
+    """Black-Scholes-Merton theoretical option price and sensitivities.
+
+    Attributes
+    ----------
+    price : float
+        Theoretical European option price.
+    delta : float
+        First derivative with respect to underlying spot price.
+    gamma : float
+        Second derivative with respect to underlying spot price.
+    vega : float
+        First derivative with respect to annualized volatility (per 1.0 unit
+        of volatility, i.e. 100 percentage points).
+    theta : float
+        Time decay per calendar day (annual theta divided by ``theta_days``).
+    rho : float
+        First derivative with respect to risk-free rate (per 1.0 unit of rate).
+    d1, d2 : float
+        Standard Black-Scholes-Merton log-moneyness z-scores.
+    """
+
+    price: float
+    delta: float
+    gamma: float
+    vega: float
+    theta: float
+    rho: float
+    d1: float
+    d2: float

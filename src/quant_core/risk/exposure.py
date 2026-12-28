@@ -49,14 +49,29 @@ def historical_var(returns: np.ndarray, *, level: float = 0.95) -> float:
     return float(-quantile)
 
 
-def historical_cvar(returns: np.ndarray, *, level: float = 0.95) -> float:
+def historical_cvar(
+    returns: np.ndarray, *, level: float = 0.95, boundary_tolerance: float = 0.0
+) -> float:
     """Historical (empirical) Conditional VaR / Expected Shortfall, as a
     positive loss magnitude: the mean of all returns at or below the
     ``historical_var`` threshold.
 
+    Parameters
+    ----------
+    boundary_tolerance : float
+        Non-negative tolerance added to the threshold check
+        (``values <= threshold + boundary_tolerance``) to prevent IEEE-754
+        ties (e.g. ``1.0 - 0.95``) from dropping boundary observations.
+        Defaults to ``0.0`` (matching v1.0.x).
+
     See :func:`historical_var` for the ``level`` convention and why it has
     a default here.
     """
+    if boundary_tolerance < 0.0 or not np.isfinite(boundary_tolerance):
+        raise ValueError(
+            f"historical_cvar: boundary_tolerance must be finite and >= 0, "
+            f"got {boundary_tolerance!r}"
+        )
     values = np.asarray(returns, dtype=float)
     require_no_inf(values, name="historical_cvar: returns")
     values = values[~np.isnan(values)]
@@ -66,7 +81,7 @@ def historical_cvar(returns: np.ndarray, *, level: float = 0.95) -> float:
     if level >= 1.0:
         raise ValueError(f"level must be in (0, 1), got {level}")
     threshold = np.percentile(values, (1.0 - level) * 100.0)
-    tail = values[values <= threshold]
+    tail = values[values <= threshold + boundary_tolerance]
     if tail.size == 0:
         tail = np.array([threshold])
     return float(-tail.mean())

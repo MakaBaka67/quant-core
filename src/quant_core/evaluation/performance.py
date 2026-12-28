@@ -150,6 +150,7 @@ def sharpe_ratio(
     periods_per_year: float,
     risk_free: float = 0.0,
     method: str = "arithmetic",
+    ddof: int = 0,
 ) -> float:
     """Sharpe ratio.
 
@@ -165,7 +166,12 @@ def sharpe_ratio(
         annualized_return by annualized_volatility (matches
         metrics_daily.py's compute_sharpe). These are close but not
         identical -- see annualized_return's method parameter.
+    ddof : {0, 1}
+        Degrees of freedom for ``method="arithmetic"`` standard deviation.
+        Defaults to ``0`` (matching v1.0.x); pass ``ddof=1`` for sample std.
     """
+    if ddof not in (0, 1):
+        raise ValueError(f"sharpe_ratio: ddof must be 0 or 1, got {ddof!r}")
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "sharpe_ratio: returns")
     require_positive(periods_per_year, "sharpe_ratio: periods_per_year")
@@ -175,7 +181,7 @@ def sharpe_ratio(
     if method == "arithmetic":
         period_rf = annual_risk_free_to_period_rate(risk_free, periods_per_year=periods_per_year)
         excess = valid.to_numpy() - period_rf
-        std_r = float(np.std(excess))
+        std_r = float(np.std(excess, ddof=ddof))
         if std_r < 1e-15:
             return 0.0
         return float(np.mean(excess) / std_r * np.sqrt(periods_per_year))
@@ -198,12 +204,24 @@ def sortino_ratio(
     *,
     periods_per_year: float,
     risk_free: float = 0.0,
+    method: str = "downside_std",
 ) -> float:
     """Sortino ratio: excess annualized return over downside deviation.
 
-    Downside is defined as returns below the per-period risk-free rate.
-    Matches evaluation/robustness/metrics_daily.py::compute_sortino.
+    Parameters
+    ----------
+    method : {"downside_std", "target_semideviation"}
+        ``"downside_std"`` (default, matching v1.0.x) computes sample std
+        (``ddof=1``) over periods strictly below ``period_rf``.
+        ``"target_semideviation"`` computes the Sortino & Price (1994) RMS
+        downside deviation over **all** periods:
+        ``sqrt(mean(min(r - period_rf, 0)^2)) * sqrt(periods_per_year)``.
     """
+    if method not in {"downside_std", "target_semideviation"}:
+        raise ValueError(
+            f"sortino_ratio: unknown method {method!r}, "
+            "expected 'downside_std' or 'target_semideviation'"
+        )
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "sortino_ratio: returns")
     require_positive(periods_per_year, "sortino_ratio: periods_per_year")
@@ -212,18 +230,22 @@ def sortino_ratio(
         return 0.0
     ann_ret = annualized_return(valid, periods_per_year=periods_per_year, method="geometric")
     period_rf = annual_risk_free_to_period_rate(risk_free, periods_per_year=periods_per_year)
-    downside = valid[valid < period_rf]
-    if len(downside) < 2:
-        return 0.0
-    # ddof=1: matches metrics_daily.py::compute_sortino's downside.std()
-    # (pandas default), not numpy's ddof=0.
-    downside_vol = float(downside.std(ddof=1) * np.sqrt(periods_per_year))
+    if method == "target_semideviation":
+        shortfall = np.minimum(valid.to_numpy(dtype=float) - period_rf, 0.0)
+        downside_vol = float(np.sqrt(np.mean(shortfall * shortfall)) * np.sqrt(periods_per_year))
+    else:
+        downside = valid[valid < period_rf]
+        if len(downside) < 2:
+            return 0.0
+        # ddof=1: matches metrics_daily.py::compute_sortino's downside.std()
+        # (pandas default), not numpy's ddof=0.
+        downside_vol = float(downside.std(ddof=1) * np.sqrt(periods_per_year))
     if downside_vol == 0:
         return 0.0
     return float((ann_ret - risk_free) / downside_vol)
 
 
-def drawdown_series(nav: pd.Series) -> DrawdownResult:
+def drawdown_series(nav: pd.Series, *, anchor_initial: bool = False) -> DrawdownResult:
     """Drawdown at every point of a NAV/wealth series, plus summary stats.
 
     Parameters
@@ -231,10 +253,17 @@ def drawdown_series(nav: pd.Series) -> DrawdownResult:
     nav : pd.Series
         A cumulative wealth series (e.g. from :func:`cumulative_nav`), not
         a return series.
+    anchor_initial : bool
+        When ``False`` (default, matching v1.0.x), the running peak starts at
+        ``nav.iloc[0]``. When ``True``, the running peak is anchored at least
+        at ``1.0`` (``max(1.0, nav.cummax())``) so first-period losses below
+        initial unit wealth are captured without altering the index length.
     """
     require_series(nav, "nav")
     require_no_inf(nav.to_numpy(), "drawdown_series: nav")
     running_max = nav.cummax()
+    if anchor_initial:
+        running_max = running_max.clip(lower=1.0)
     dd = (nav - running_max) / running_max.replace(0, np.nan)
     dd_arr = dd.to_numpy(dtype=float, copy=False)
     if not np.isfinite(dd_arr).any():
@@ -255,8 +284,10 @@ def drawdown_series(nav: pd.Series) -> DrawdownResult:
     )
 
 
-def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
-    """Maximum drawdown including initial wealth 1 (arithmetic baseline 0).
+def max_drawdown(
+    returns: pd.Series, *, method: str = "geometric", anchor_initial: bool = True
+) -> float:
+    """Maximum drawdown from a *return* series (negative value).
 
     Parameters
     ----------
@@ -267,19 +298,25 @@ def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
         it on cumulative summed returns instead, matching
         core/metrics.py's alternate path (used by some legacy callers per
         its docstring).
+    anchor_initial : bool
+        When ``True`` (default, incorporating initial wealth baseline 1.0 /
+        arithmetic baseline 0.0), a loss on the first observation followed
+        by recovery is reflected in max drawdown and single-observation
+        negative returns are included. Pass ``False`` for unanchored legacy
+        behavior (``len < 2 -> 0.0``).
     """
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "max_drawdown: returns")
-    if valid.empty:
+    if len(valid) < (1 if anchor_initial else 2):
         return 0.0
     if method == "arithmetic":
         cum = valid.cumsum()
-        peak = cum.cummax().clip(lower=0.0)
+        peak = cum.cummax().clip(lower=0.0) if anchor_initial else cum.cummax()
         return float((cum - peak).min())
     if method == "geometric":
         with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
             nav = (1.0 + valid).cumprod()
-            peak = nav.cummax().clip(lower=1.0)
+            peak = nav.cummax().clip(lower=1.0) if anchor_initial else nav.cummax()
             dd = nav / peak - 1.0
         return float(dd.min())
     raise ValueError(
@@ -287,7 +324,9 @@ def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
     )
 
 
-def calmar_ratio(returns: pd.Series, *, periods_per_year: float) -> float:
+def calmar_ratio(
+    returns: pd.Series, *, periods_per_year: float, anchor_initial: bool = True
+) -> float:
     """Calmar ratio: geometric annualized return / |geometric max drawdown|."""
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "calmar_ratio: returns")
@@ -295,7 +334,7 @@ def calmar_ratio(returns: pd.Series, *, periods_per_year: float) -> float:
     if len(valid) < 2:
         return 0.0
     ann_ret = annualized_return(valid, periods_per_year=periods_per_year, method="geometric")
-    mdd = max_drawdown(valid, method="geometric")
+    mdd = max_drawdown(valid, method="geometric", anchor_initial=anchor_initial)
     if abs(mdd) < 1e-15:
         return 0.0
     return float(ann_ret / abs(mdd))
@@ -333,3 +372,73 @@ def turnover(weights_history: pd.DataFrame) -> float:
     diffs = aligned.diff().abs().iloc[1:]
     turnovers = diffs.sum(axis=1) / 2.0
     return float(turnovers.mean()) if not turnovers.empty else 0.0
+
+
+def lo_sharpe_inference(
+    returns: np.ndarray | pd.Series,
+    *,
+    periods_per_year: float,
+    maxlags: int | None = None,
+) -> dict[str, float]:
+    """Lo (2002) autocorrelation-adjusted Sharpe ratio inference.
+
+    Computes the arithmetic annualized Sharpe ratio (``ddof=1``) along with
+    its Bartlett-weighted asymptotic standard error, z/t statistic, and
+    two-sided normal p-value. Returns ``NaN`` inference scalars when fewer
+    than 3 finite observations remain or volatility is degenerate.
+    """
+    from quant_core.evaluation.stats import normal_cdf
+
+    require_positive(periods_per_year, "lo_sharpe_inference: periods_per_year")
+    raw = np.asarray(returns, dtype=float)
+    require_no_inf(raw, "lo_sharpe_inference: returns")
+    valid = raw[~np.isnan(raw)]
+    n = valid.size
+    if n < 3:
+        return {
+            "sharpe_annualized": float("nan"),
+            "se_annualized": float("nan"),
+            "t_stat": float("nan"),
+            "p_value": float("nan"),
+            "n_obs": float(n),
+        }
+    mean_r = float(np.mean(valid))
+    std_r = float(np.std(valid, ddof=1))
+    if std_r <= 1e-15 or not np.isfinite(std_r):
+        return {
+            "sharpe_annualized": 0.0,
+            "se_annualized": float("nan"),
+            "t_stat": float("nan"),
+            "p_value": float("nan"),
+            "n_obs": float(n),
+        }
+    sr_daily = mean_r / std_r
+    sqrt_ppy = float(np.sqrt(periods_per_year))
+    sr_ann = sr_daily * sqrt_ppy
+
+    q = int(np.ceil(n**0.25)) if maxlags is None else int(maxlags)
+    if q < 0:
+        raise ValueError(f"lo_sharpe_inference: maxlags must be >= 0, got {maxlags!r}")
+    q = min(q, n - 1)
+
+    centered = valid - mean_r
+    denom = float(np.sum(centered * centered))
+    eta = 1.0
+    if denom > 0.0:
+        for lag in range(1, q + 1):
+            rho_lag = float(np.sum(centered[lag:] * centered[:-lag]) / denom)
+            weight = 1.0 - lag / (q + 1.0)
+            eta += 2.0 * weight * rho_lag
+    eta = max(eta, 1e-12)
+    var_sr_daily = ((1.0 + 0.5 * sr_daily * sr_daily) / n) * eta
+    se_daily = float(np.sqrt(max(var_sr_daily, 1e-18)))
+    se_ann = se_daily * sqrt_ppy
+    t_stat = sr_daily / se_daily
+    p_value = float(2.0 * (1.0 - float(normal_cdf(abs(t_stat)))))
+    return {
+        "sharpe_annualized": float(sr_ann),
+        "se_annualized": float(se_ann),
+        "t_stat": float(t_stat),
+        "p_value": float(min(1.0, max(0.0, p_value))),
+        "n_obs": float(n),
+    }

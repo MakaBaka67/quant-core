@@ -208,3 +208,39 @@ def estimate_capacity(
             )
             return prev_aum + ratio * (aum - prev_aum)
     return None
+
+
+def trade_fee(
+    notional: float,
+    *,
+    commission_rate: float,
+    min_commission: float = 0.0,
+    sell_tax_rate: float = 0.0,
+    transfer_fee_rate: float = 0.0,
+    is_sell: bool = False,
+) -> float:
+    """Total execution fee for a single trade notional given explicit rates.
+
+    Computes ``max(min_commission, notional * commission_rate) +
+    (notional * sell_tax_rate if is_sell else 0.0) + notional * transfer_fee_rate``.
+    Returns ``0.0`` when ``notional == 0.0``. All rates are decimal fractions
+    supplied explicitly by the caller (no hardcoded market defaults, ADR-0005).
+    """
+    import math
+
+    values = {
+        "notional": float(notional),
+        "commission_rate": float(commission_rate),
+        "min_commission": float(min_commission),
+        "sell_tax_rate": float(sell_tax_rate),
+        "transfer_fee_rate": float(transfer_fee_rate),
+    }
+    for name, val in values.items():
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"trade_fee: {name} must be finite and >= 0, got {val!r}")
+    if values["notional"] == 0.0:
+        return 0.0
+    comm = max(values["min_commission"], values["notional"] * values["commission_rate"])
+    tax = (values["notional"] * values["sell_tax_rate"]) if is_sell else 0.0
+    transfer = values["notional"] * values["transfer_fee_rate"]
+    return float(comm + tax + transfer)

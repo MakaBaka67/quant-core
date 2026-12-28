@@ -6,7 +6,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from quant_core.evaluation._stats import normal_cdf, normal_ppf, t_cdf
 from quant_core.evaluation.resampling import (
     block_bootstrap_ic_test,
     block_bootstrap_mean,
@@ -20,6 +19,7 @@ from quant_core.evaluation.significance import (
     probability_of_backtest_overfitting,
     split_bootstrap_overfit_probability,
 )
+from quant_core.evaluation.stats import normal_cdf, normal_ppf, t_cdf
 from tests.golden._harness import assert_golden
 
 RTOL = 1e-9

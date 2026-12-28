@@ -18,6 +18,8 @@ from quant_core.factors.cross_section import (
     cross_zscore,
     demean,
     quantile_bucket,
+    rank_gaussian,
+    scale_l1,
     winsorize,
 )
 from quant_core.factors.fundamental import (
@@ -33,7 +35,7 @@ from quant_core.factors.group_ops import (
     group_zscore,
     vector_neut,
 )
-from quant_core.factors.neutralize import neutralize
+from quant_core.factors.neutralize import fwl_neutralize, neutralize
 from quant_core.factors.transforms import (
     bucket,
     days_from_last_change,
@@ -62,6 +64,7 @@ __all__ = [
     "days_from_last_change",
     "decay_linear",
     "demean",
+    "fwl_neutralize",
     "group_mean",
     "group_neutralize",
     "group_rank",
@@ -75,8 +78,10 @@ __all__ = [
     "pasteurize",
     "quantile",
     "quantile_bucket",
+    "rank_gaussian",
     "realized_volatility",
     "reversal",
+    "scale_l1",
     "trailing_twelve_months",
     "ts_av_diff",
     "ts_backfill",

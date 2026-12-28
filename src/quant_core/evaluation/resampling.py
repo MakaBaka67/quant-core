@@ -188,3 +188,150 @@ def permutation_test_mean(
         "n_permutations": n_permutations,
         "n_obs": n,
     }
+
+
+def block_sign_flip_test(
+    values: np.ndarray | pd.Series,
+    *,
+    block_size: int,
+    n_permutations: int,
+    rng: np.random.Generator,
+    statistic: str = "sharpe",
+) -> dict[str, object]:
+    """Block sign-flip permutation test preserving short-range autocorrelation.
+
+    Splits the finite sequence into contiguous blocks of length ``block_size``
+    and flips the sign of each block jointly by ``{-1, +1}`` per permutation,
+    evaluating the exact Phipson-Smyth finite-sample one-sided p-value
+    ``(ge_count + 1) / (n_permutations + 1)``.
+
+    Parameters
+    ----------
+    statistic : {"sharpe", "mean"}
+        Test statistic evaluated on each sign-flipped path. ``"sharpe"``
+        computes unannualized ``mean / (std(ddof=1) + 1e-12)``.
+    rng : numpy.random.Generator
+        Explicit RNG instance.
+    """
+    require_positive_integer(block_size, "block_sign_flip_test: block_size")
+    require_positive_integer(n_permutations, "block_sign_flip_test: n_permutations")
+    if statistic not in {"sharpe", "mean"}:
+        raise ValueError(
+            f"block_sign_flip_test: statistic must be 'sharpe' or 'mean', got {statistic!r}"
+        )
+    raw = np.asarray(values, dtype=float)
+    if raw.ndim != 1:
+        raise ValueError(f"block_sign_flip_test: values must be 1D, got shape {raw.shape}")
+    require_no_inf(raw, "block_sign_flip_test: values")
+    valid = raw[~np.isnan(raw)]
+    n = valid.size
+    if n < 2:
+        return {
+            "observed": float("nan"),
+            "p_value": float("nan"),
+            "null_distribution": np.array([], dtype=float),
+            "n_permutations": n_permutations,
+        }
+
+    def _stat_1d(arr: np.ndarray) -> float:
+        m = float(np.mean(arr))
+        if statistic == "mean":
+            return m
+        sd = float(np.std(arr, ddof=1))
+        return m / (sd + 1e-12)
+
+    observed = _stat_1d(valid)
+    n_blocks = int(np.ceil(n / block_size))
+    block_ids = np.arange(n) // block_size
+    block_signs = rng.choice(np.array([-1.0, 1.0]), size=(n_permutations, n_blocks))
+    elem_signs = block_signs[:, block_ids]
+    permuted = elem_signs * valid[None, :]
+    means = permuted.mean(axis=1)
+    if statistic == "mean":
+        null_dist = means
+    else:
+        stds = permuted.std(axis=1, ddof=1)
+        null_dist = means / (stds + 1e-12)
+
+    ge_count = int(np.sum(null_dist >= observed))
+    p_value = float((ge_count + 1) / (n_permutations + 1))
+    return {
+        "observed": float(observed),
+        "p_value": p_value,
+        "null_distribution": null_dist,
+        "n_permutations": n_permutations,
+    }
+
+
+def block_bootstrap_path_metrics(
+    returns: np.ndarray | pd.Series,
+    *,
+    block_size: int,
+    n_bootstrap: int,
+    periods_per_year: float,
+    rng: np.random.Generator,
+    circular: bool = False,
+    horizon: int | None = None,
+) -> dict[str, np.ndarray]:
+    """Moving- or circular-block bootstrap producing path-level CAGR, Sharpe,
+    and 1.0-anchored maximum drawdown distributions.
+
+    Returns ``{"cagr", "sharpe", "max_drawdown"}``, each a 1D float64 array
+    of length ``n_bootstrap``. ``max_drawdown`` uses the package's negative
+    convention in ``[-1, 0]`` (and ``-1.0`` if any compounded wealth hits
+    ``<= 0``). ``sharpe`` is arithmetic annualized with ``ddof=1``.
+    """
+    require_positive_integer(block_size, "block_bootstrap_path_metrics: block_size")
+    require_positive_integer(n_bootstrap, "block_bootstrap_path_metrics: n_bootstrap")
+    if not np.isfinite(periods_per_year) or periods_per_year <= 0.0:
+        raise ValueError(
+            "block_bootstrap_path_metrics: periods_per_year must be finite and positive"
+        )
+    raw = np.asarray(returns, dtype=float)
+    if raw.ndim != 1:
+        raise ValueError(f"block_bootstrap_path_metrics: returns must be 1D, got shape {raw.shape}")
+    require_no_inf(raw, "block_bootstrap_path_metrics: returns")
+    valid = raw[~np.isnan(raw)]
+    n = valid.size
+    if n == 0:
+        empty = np.array([], dtype=float)
+        return {"cagr": empty, "sharpe": empty.copy(), "max_drawdown": empty.copy()}
+
+    path_len = n if horizon is None else int(horizon)
+    require_positive_integer(path_len, "block_bootstrap_path_metrics: horizon")
+
+    eff_block = min(block_size, n)
+    n_blocks = int(np.ceil(path_len / eff_block))
+    offsets = np.arange(eff_block, dtype=int)
+    max_start = n if circular else max(1, n - eff_block + 1)
+
+    cagr_out = np.empty(n_bootstrap, dtype=float)
+    sharpe_out = np.empty(n_bootstrap, dtype=float)
+    mdd_out = np.empty(n_bootstrap, dtype=float)
+    sqrt_ppy = float(np.sqrt(periods_per_year))
+    years = path_len / float(periods_per_year)
+
+    for i in range(n_bootstrap):
+        starts = rng.integers(0, max_start, size=n_blocks)
+        idx = (starts[:, None] + offsets[None, :]).ravel()[:path_len]
+        if circular:
+            idx = idx % n
+        path = valid[idx]
+
+        sd = float(np.std(path, ddof=1)) if path_len >= 2 else 0.0
+        sharpe_out[i] = (float(np.mean(path)) / sd * sqrt_ppy) if sd > 1e-15 else 0.0
+
+        growth = 1.0 + path
+        if np.any(growth <= 0.0):
+            cagr_out[i] = -1.0
+            mdd_out[i] = -1.0
+            continue
+        log_eq = np.cumsum(np.log(growth))
+        total_log = float(log_eq[-1])
+        ann_log = total_log / years
+        cagr_out[i] = float(np.expm1(np.clip(ann_log, -700.0, 700.0)))
+        peak_log = np.maximum(0.0, np.maximum.accumulate(log_eq))
+        worst_log_dd = float(np.min(log_eq - peak_log))
+        mdd_out[i] = float(np.expm1(np.clip(worst_log_dd, -700.0, 0.0)))
+
+    return {"cagr": cagr_out, "sharpe": sharpe_out, "max_drawdown": mdd_out}

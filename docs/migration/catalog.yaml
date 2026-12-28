@@ -3176,3 +3176,304 @@
   consumers: []
   status: migrated
   note: Axis-polymorphic Wilder/seeded smoothing primitive added in PR #12; unit coverage in tests/unit/indicators/test_wilder.py.
+- api: quant_core.evaluation.stats.normal_cdf
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.normal_cdf
+  consumers: []
+  status: migrated
+  note: Promoted from evaluation._stats to public API in v1.1.0 using math.erfc for far-left-tail precision.
+- api: quant_core.evaluation.stats.normal_ppf
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.normal_ppf
+  consumers: []
+  status: migrated
+  note: Promoted from evaluation._stats to public API in v1.1.0.
+- api: quant_core.evaluation.stats.t_cdf
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.t_cdf_df10
+  consumers: []
+  status: migrated
+  note: Promoted from evaluation._stats to public API in v1.1.0.
+- api: quant_core.evaluation.stats.t_sf
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.t_sf_df12
+  consumers: []
+  status: migrated
+  note: Promoted from evaluation._stats to public API in v1.1.0 with hardened betacf/betainc and NaN preservation.
+- api: quant_core.evaluation.stats.student_t_two_sided_pvalue
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.student_t_two_sided_pvalue
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 to eliminate downstream _math.py duplication.
+- api: quant_core.evaluation.significance.newey_west_variance
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.newey_west_variance
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 exposing raw Bartlett long-run variance.
+- api: quant_core.evaluation.significance.newey_west_effective_sample_size
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.newey_west_effective_sample_size
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for autocorrelation-adjusted DSR and inference.
+- api: quant_core.evaluation.significance.newey_west_ols
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.newey_west_ols
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for multivariate OLS with optional calendar-grid HAC covariance.
+- api: quant_core.evaluation.significance.single_series_cscv_pbo
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.single_series_cscv_pbo
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for single-series CSCV OOS failure-rate proxy.
+- api: quant_core.evaluation.significance.benjamini_yekutieli
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.benjamini_yekutieli
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for arbitrary-dependence FDR correction with total_trials.
+- api: quant_core.evaluation.resampling.block_sign_flip_test
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.block_sign_flip_test
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 preserving serial autocorrelation with Phipson-Smyth p-value.
+- api: quant_core.evaluation.resampling.block_bootstrap_path_metrics
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.block_bootstrap_path_metrics
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for moving/circular block bootstrap path CAGR/Sharpe/MDD.
+- api: quant_core.evaluation.performance.lo_sharpe_inference
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.lo_sharpe_inference
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for Lo (2002) autocorrelation-adjusted Sharpe SE/t/p.
+- api: quant_core.evaluation.benchmark.downside_beta
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.downside_beta
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for benchmark-downside conditional beta.
+- api: quant_core.evaluation.benchmark.tail_correlation
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.tail_correlation
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for lower-tail conditional Pearson correlation.
+- api: quant_core.evaluation.ic.masked_cross_sectional_ic
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.masked_cross_sectional_ic
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 with exact integer 2*rank tie handling and scale-invariant constant guard.
+- api: quant_core.evaluation.ic.cross_sectional_quantile_groups
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - evaluation.cross_sectional_quantile_groups
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 with exact integer tie-invariant quantile bucketing.
+- api: quant_core.portfolio.projection.project_capped_weights
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - portfolio.project_capped_weights
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 consolidating box and simultaneous multi-group simplex projections.
+- api: quant_core.signals.ranking.rank_buffer_selection
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - signals.rank_buffer_selection
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 consolidating deterministic cross-sectional rank-buffer hysteresis.
+- api: quant_core.risk.covariance.ledoit_wolf_correlation_shrinkage
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - risk.ledoit_wolf_correlation_shrinkage
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for O(T*N + N^2) dual-Gram correlation shrinkage on T << N panels.
+- api: quant_core.factors.neutralize.fwl_neutralize
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - factors.fwl_neutralize
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for Frisch-Waugh-Lovell industry + multi-scale continuous style neutralization.
+- api: quant_core.factors.cross_section.rank_gaussian
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - factors.rank_gaussian
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for Blom/Van der Waerden inverse-normal rank transform.
+- api: quant_core.factors.cross_section.scale_l1
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - factors.scale_l1
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for cross-sectional L1 scaling.
+- api: quant_core.indicators.moving.causal_ema
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - indicators.causal_ema
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 preserving NaN gaps while carrying causal EMA state.
+- api: quant_core.indicators.moving.exp_wma
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - indicators.exp_wma
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for OOM-chunked NaN-tolerant Alpha191 exponentially decaying WMA.
+- api: quant_core.execution.sizing.round_tiered_lots
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - execution.round_tiered_lots
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for separate explicit min_lots and step_lots truncation.
+- api: quant_core.execution.cost.trade_fee
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - execution.trade_fee
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 for explicit-rate execution commission, minimum fee, sell tax, and transfer fee.
+- api: quant_core.options.black_scholes.black_scholes_price
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - options.black_scholes_price
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 consolidating Black-Scholes-Merton European option pricing.
+- api: quant_core.options.black_scholes.black_scholes_greeks
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - options.black_scholes_greeks
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 consolidating analytical Black-Scholes-Merton Greeks.
+- api: quant_core.options.black_scholes.implied_volatility
+  batch: B33
+  source: []
+  oracle: none
+  oracle_tests: []
+  golden:
+  - options.implied_volatility
+  consumers: []
+  status: migrated
+  note: Added in v1.1.0 consolidating deterministic bisection implied-volatility inversion.
+

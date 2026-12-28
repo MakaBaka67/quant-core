@@ -346,6 +346,57 @@ def ledoit_wolf_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, float]:
     return shrunk, shrinkage
 
 
+def ledoit_wolf_correlation_shrinkage(standardized: np.ndarray) -> tuple[np.ndarray, float]:
+    """Dual-Gram Ledoit-Wolf shrinkage of a correlation matrix toward identity.
+
+    Designed for high-dimensional ``T << N`` panels (e.g. 120 dates x 5000
+    stocks): uses the identity ``sum_{i,j} (sum_t z_{ti}^2 z_{tj}^2) ==
+    sum_t (sum_i z_{ti}^2)^2`` to compute the asymptotic variance term in
+    ``O(T * N + N^2)`` instead of ``O(T * N^2)``.
+
+    Columns are centered and scaled to unit variance (``ddof=0``) internally.
+    Degenerate inputs (``T < 3``, ``N < 2``, or zero distance to identity)
+    return ``(I_N, 1.0)``. Returns ``(shrunk_correlation, shrinkage)``.
+    """
+    arr = np.asarray(standardized, dtype=np.float64)
+    if arr.ndim != 2:
+        raise ValueError(
+            f"ledoit_wolf_correlation_shrinkage: expected 2D array, got shape {arr.shape}"
+        )
+    if not np.isfinite(arr).all():
+        raise ValueError("ledoit_wolf_correlation_shrinkage: input must contain only finite values")
+    t_len, n_cols = arr.shape
+    if n_cols < 1:
+        raise ValueError("ledoit_wolf_correlation_shrinkage: need at least 1 column")
+    if t_len < 3 or n_cols < 2:
+        return np.eye(n_cols, dtype=np.float64), 1.0
+
+    centered = arr - np.mean(arr, axis=0, keepdims=True)
+    col_std = np.std(centered, axis=0, ddof=0)
+    valid_col = col_std > 1e-15
+    z = np.zeros_like(centered)
+    z[:, valid_col] = centered[:, valid_col] / col_std[valid_col]
+
+    s = (z.T @ z) / float(t_len)
+    s = 0.5 * (s + s.T)
+    np.fill_diagonal(s, 1.0)
+
+    row_sq = np.sum(z * z, axis=1)
+    pi_sum = float(np.sum(row_sq * row_sq)) / (float(t_len) ** 2) - float(np.sum(s * s)) / float(
+        t_len
+    )
+    identity = np.eye(n_cols, dtype=np.float64)
+    gamma = float(np.sum((s - identity) ** 2))
+    if gamma <= 1e-12 or not np.isfinite(gamma):
+        return identity, 1.0
+    delta = float(np.clip(pi_sum / (float(t_len) * gamma), 0.0, 1.0))
+    shrunk = (1.0 - delta) * s + delta * identity
+    shrunk = 0.5 * (shrunk + shrunk.T)
+    shrunk = np.clip(shrunk, -1.0, 1.0)
+    np.fill_diagonal(shrunk, 1.0)
+    return shrunk, delta
+
+
 def constant_correlation_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, float]:
     """Legacy shrinkage estimator using a constant-correlation target.
 

@@ -25,27 +25,32 @@ def brinson_attribution(
     benchmark_weights: np.ndarray,
     portfolio_returns: np.ndarray,
     benchmark_returns: np.ndarray,
+    *,
+    method: str = "bhb",
 ) -> BrinsonAttributionResult:
-    """Brinson-Hood-Beebower attribution over ``(n_periods, n_groups)``
-    weight/return matrices (groups are typically sectors or industries).
+    """Brinson performance attribution over ``(n_periods, n_groups)``
+    weight/return matrices.
 
-    Per-period, per-group effects: ``allocation = (pw - bw) * br``,
-    ``selection = bw * (pr - br)``, ``interaction = (pw - bw) * (pr -
-    br)``. Each is summed across groups per period, then averaged across
-    periods, matching analysis_v2/backtesting/attribution.py::
-    brinson_attribution's per-period-mean aggregation exactly.
-    ``total_return`` (mean portfolio return minus mean benchmark return)
-    equals ``allocation_return + selection_return + interaction_return``
-    up to floating-point tolerance -- the decomposition's defining
-    identity.
+    Parameters
+    ----------
+    method : {"bhb", "bf"}
+        ``"bhb"`` (default, matching v1.0.x): Brinson-Hood-Beebower (1986),
+        ``allocation = (pw - bw) * br``.
+        ``"bf"``: Brinson-Fachler (1985),
+        ``allocation = (pw - bw) * (br - R_b)`` where ``R_b = sum(bw * br)``.
+        In both conventions, ``selection = bw * (pr - br)`` and
+        ``interaction = (pw - bw) * (pr - br)``.
 
     All four inputs must share the same ``(n_periods, n_groups)`` shape.
 
     Raises
     ------
     ValueError
-        If the four inputs' shapes disagree, are not 2D, or are empty.
+        If ``method`` is invalid, shapes disagree, inputs are not 2D,
+        or arrays are empty.
     """
+    if method not in {"bhb", "bf"}:
+        raise ValueError(f"brinson_attribution: method must be 'bhb' or 'bf', got {method!r}")
     pw = np.asarray(portfolio_weights, dtype=float)
     bw = np.asarray(benchmark_weights, dtype=float)
     pr = np.asarray(portfolio_returns, dtype=float)
@@ -66,7 +71,11 @@ def brinson_attribution(
 
     active = pw - bw
     active_return = pr - br
-    allocation = active * br
+    if method == "bf":
+        bench_total = np.sum(bw * br, axis=1, keepdims=True)
+        allocation = active * (br - bench_total)
+    else:
+        allocation = active * br
     selection = bw * active_return
     interaction = active * active_return
 

@@ -245,3 +245,70 @@ def quantile_bucket(panel: pd.DataFrame, *, n_buckets: int) -> pd.DataFrame:
         out[eligible] = sub_out
 
     return pd.DataFrame(out, index=panel.index, columns=panel.columns)
+
+
+def rank_gaussian(
+    panel: pd.DataFrame | pd.Series, *, offset: float = 0.375
+) -> pd.DataFrame | pd.Series:
+    """Rank-based inverse-normal (Blom / Van der Waerden) score transform.
+
+    Maps each finite cross-section's average ranks ``r in [1, n]`` to
+    ``u = (r - offset) / (n + 1 - 2 * offset)`` and applies
+    :func:`quant_core.evaluation.stats.normal_ppf`. Default ``offset=0.375``
+    is Blom's approximation; pass ``offset=0.0`` for Van der Waerden.
+    """
+    from quant_core.evaluation.stats import normal_ppf
+
+    if not np.isfinite(offset) or not (0.0 <= offset < 0.5):
+        raise ValueError(f"rank_gaussian: offset must be in [0, 0.5), got {offset!r}")
+
+    def _transform_1d(vals: np.ndarray) -> np.ndarray:
+        out = np.full(vals.shape, np.nan, dtype=np.float64)
+        valid = np.isfinite(vals)
+        n = int(np.sum(valid))
+        if n == 0:
+            return out
+        ranks = pd.Series(vals[valid]).rank(method="average").to_numpy(dtype=np.float64)
+        u = (ranks - offset) / (float(n) + 1.0 - 2.0 * offset)
+        u = np.clip(u, 1e-12, 1.0 - 1e-12)
+        out[valid] = np.asarray(normal_ppf(u), dtype=np.float64)
+        return out
+
+    if isinstance(panel, pd.Series):
+        arr = panel.to_numpy(dtype=np.float64, copy=False)
+        return pd.Series(_transform_1d(arr), index=panel.index, name=panel.name, dtype=float)
+    require_dataframe(panel, "panel")
+    if panel.empty:
+        return panel.copy()
+    arr = panel.to_numpy(dtype=np.float64, copy=False)
+    out = np.vstack([_transform_1d(arr[i]) for i in range(arr.shape[0])])
+    return pd.DataFrame(out, index=panel.index, columns=panel.columns)
+
+
+def scale_l1(panel: pd.DataFrame | pd.Series, *, target: float = 1.0) -> pd.DataFrame | pd.Series:
+    """Cross-sectional L1 scaling: ``target * x / sum(|x|)``.
+
+    Preserves ``NaN`` entries; sets rows (or a Series) whose total finite
+    L1 norm is ``<= 1e-15`` to ``NaN``.
+    """
+    if not np.isfinite(target) or target <= 0.0:
+        raise ValueError(f"scale_l1: target must be finite and > 0, got {target!r}")
+    if isinstance(panel, pd.Series):
+        arr = panel.to_numpy(dtype=np.float64, copy=False)
+        finite = np.isfinite(arr)
+        l1 = float(np.sum(np.abs(arr[finite])))
+        if l1 <= 1e-15:
+            return pd.Series(np.nan, index=panel.index, name=panel.name, dtype=float)
+        out = np.where(finite, arr * (target / l1), np.nan)
+        return pd.Series(out, index=panel.index, name=panel.name, dtype=float)
+    require_dataframe(panel, "panel")
+    if panel.empty:
+        return panel.copy()
+    arr = panel.to_numpy(dtype=np.float64, copy=False)
+    finite = np.isfinite(arr)
+    abs_clean = np.where(finite, np.abs(arr), 0.0)
+    l1 = abs_clean.sum(axis=1)
+    ok = l1 > 1e-15
+    scale = np.where(ok, target / np.where(ok, l1, 1.0), np.nan)
+    out = np.where(finite, arr * scale[:, None], np.nan)
+    return pd.DataFrame(out, index=panel.index, columns=panel.columns)

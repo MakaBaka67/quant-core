@@ -19,6 +19,7 @@ from quant_core.portfolio.optimization import (
     risk_budget_weights,
     tracking_error_weights,
 )
+from quant_core.portfolio.projection import project_capped_weights
 from quant_core.portfolio.scaling import volatility_target_weights
 from quant_core.portfolio.scoring import rank_weights, softmax_weights, zscore_weights
 from quant_core.portfolio.weights import equal_weight, inverse_volatility_weights
@@ -34,6 +35,7 @@ __all__ = [
     "maximum_sharpe_weights",
     "mean_variance_weights",
     "minimum_variance_weights",
+    "project_capped_weights",
     "risk_budget_weights",
     "tracking_error_weights",
     "validate_weights",

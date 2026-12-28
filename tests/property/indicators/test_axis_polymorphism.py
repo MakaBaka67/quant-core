@@ -69,7 +69,9 @@ CASES: list[Case] = [
     (moving.ma, ("close",), {"window": 5}),
     (moving.sma, ("close",), {"window": 5}),
     (moving.ema, ("close",), {"span": 5}),
+    (moving.causal_ema, ("close",), {"span": 5}),
     (moving.wma, ("close",), {"window": 5}),
+    (moving.exp_wma, ("close",), {"window": 5, "decay": 0.9}),
     (moving.kama, ("close",), {"window": 10}),
     # oscillator.py
     (oscillator.macd, ("close",), {}),

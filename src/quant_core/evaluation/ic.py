@@ -216,3 +216,182 @@ def ic_summary(ic_series: pd.Series) -> ICSummary:
         positive_ratio=ic_positive_ratio(ic_series),
         n_periods=len(valid),
     )
+
+
+def _is_constant_rows(arr: np.ndarray, valid: np.ndarray, *, tol: float = 1e-15) -> np.ndarray:
+    """Scale-invariant constant-row check: ``std <= tol * max(1, |mean|)``."""
+    counts = valid.sum(axis=1)
+    safe_n = np.where(counts > 0, counts, 1)
+    clean = np.where(valid, arr, 0.0)
+    mean = clean.sum(axis=1) / safe_n
+    diff = np.where(valid, clean - mean[:, None], 0.0)
+    var = np.einsum("ij,ij->i", diff, diff) / safe_n
+    std = np.sqrt(np.maximum(var, 0.0))
+    return (counts < 2) | (std <= tol * np.maximum(1.0, np.abs(mean)))
+
+
+def _exact_rank_times_two_2d(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Fully vectorized 2D exact integer ``2 * average_rank`` with zero Python loop.
+
+    For each row, valid entries receive exact integer ranks in ``[2, 2*n_valid]``
+    matching ``2 * average_rank`` (ties averaged with exact integer arithmetic,
+    no floating-point rounding drift and strictly permutation-invariant).
+    Invalid entries receive ``0``.
+    """
+    n_rows, n_cols = arr.shape
+    out = np.zeros((n_rows, n_cols), dtype=np.int64)
+    if n_rows == 0 or n_cols == 0:
+        return out
+
+    work = np.where(valid, arr, np.inf)
+    order = np.argsort(work, axis=1, kind="mergesort")
+    sorted_vals = np.take_along_axis(work, order, axis=1)
+    sorted_valid = np.take_along_axis(valid, order, axis=1)
+
+    is_start = np.ones((n_rows, n_cols), dtype=bool)
+    is_start[:, 1:] = (sorted_vals[:, 1:] != sorted_vals[:, :-1]) | (
+        sorted_valid[:, 1:] != sorted_valid[:, :-1]
+    )
+    is_end = np.ones((n_rows, n_cols), dtype=bool)
+    is_end[:, :-1] = is_start[:, 1:]
+
+    pos = np.arange(1, n_cols + 1, dtype=np.int64)[None, :]
+    run_start_pos = np.maximum.accumulate(np.where(is_start, pos, 0), axis=1)
+    rev_end_pos = np.minimum.accumulate(np.where(is_end, pos, n_cols + 1)[:, ::-1], axis=1)[:, ::-1]
+    ranks2_sorted = np.where(sorted_valid, run_start_pos + rev_end_pos, 0)
+
+    row_idx = np.arange(n_rows, dtype=np.int64)[:, None]
+    out[row_idx, order] = ranks2_sorted
+    return out
+
+
+def masked_cross_sectional_ic(
+    factor: np.ndarray,
+    forward_returns: np.ndarray,
+    *,
+    mask: np.ndarray | None = None,
+    method: str = "rank",
+    min_observations: int = 2,
+    constant_tol: float = 1e-15,
+) -> np.ndarray:
+    """Pure 2D NumPy cross-sectional IC kernel with explicit mask and
+    scale-invariant constant-input guard.
+
+    Parameters
+    ----------
+    factor, forward_returns : np.ndarray
+        2D arrays of identical shape ``(n_periods, n_assets)``.
+    mask : np.ndarray | None
+        Optional boolean eligibility mask of shape ``(n_periods, n_assets)``.
+    method : {"rank", "pearson"}
+        ``"rank"`` uses exact integer ``2 * average_rank`` tie handling with
+        no Python fallback loop.
+    min_observations : int
+        Minimum jointly-valid finite pairs required per row.
+    constant_tol : float
+        Scale-invariant tolerance checked on raw values **before** ranking:
+        rows where ``std <= constant_tol * max(1.0, |mean|)`` return ``NaN``.
+    """
+    if method not in {"rank", "pearson"}:
+        raise ValueError(
+            f"masked_cross_sectional_ic: unknown method {method!r}, expected 'rank' or 'pearson'"
+        )
+    if min_observations < 2:
+        raise ValueError(
+            f"masked_cross_sectional_ic: min_observations must be >= 2, got {min_observations}"
+        )
+    f_arr = np.asarray(factor, dtype=np.float64)
+    r_arr = np.asarray(forward_returns, dtype=np.float64)
+    if f_arr.ndim != 2 or f_arr.shape != r_arr.shape:
+        raise ValueError(
+            "masked_cross_sectional_ic: factor and forward_returns must be 2D with identical shape"
+        )
+    valid = np.isfinite(f_arr) & np.isfinite(r_arr)
+    if mask is not None:
+        m_arr = np.asarray(mask, dtype=bool)
+        if m_arr.shape != f_arr.shape:
+            raise ValueError(
+                f"masked_cross_sectional_ic: mask shape {m_arr.shape} != {f_arr.shape}"
+            )
+        valid &= m_arr
+
+    n_rows = f_arr.shape[0]
+    if n_rows == 0:
+        return np.array([], dtype=np.float64)
+
+    counts = valid.sum(axis=1)
+    const_f = _is_constant_rows(f_arr, valid, tol=constant_tol)
+    const_r = _is_constant_rows(r_arr, valid, tol=constant_tol)
+    active = (counts >= min_observations) & (~const_f) & (~const_r)
+
+    if method == "rank":
+        f_work = _exact_rank_times_two_2d(f_arr, valid).astype(np.float64)
+        r_work = _exact_rank_times_two_2d(r_arr, valid).astype(np.float64)
+    else:
+        f_work = f_arr
+        r_work = r_arr
+
+    safe_n = np.where(active, counts, 1)
+    fa = np.where(valid, f_work, 0.0)
+    rb = np.where(valid, r_work, 0.0)
+    ma = fa.sum(axis=1) / safe_n
+    mb = rb.sum(axis=1) / safe_n
+    da = np.where(valid, fa - ma[:, None], 0.0)
+    db = np.where(valid, rb - mb[:, None], 0.0)
+    va = np.einsum("ij,ij->i", da, da)
+    vb = np.einsum("ij,ij->i", db, db)
+    cov = np.einsum("ij,ij->i", da, db)
+    denom = np.sqrt(np.maximum(va, 0.0) * np.maximum(vb, 0.0))
+    ok = active & (denom > 0.0)
+    out = np.where(ok, cov / np.where(ok, denom, 1.0), np.nan)
+    return np.clip(out, -1.0, 1.0)
+
+
+def cross_sectional_quantile_groups(
+    values: np.ndarray,
+    *,
+    n_groups: int,
+    mask: np.ndarray | None = None,
+    constant_tol: float = 1e-15,
+) -> np.ndarray:
+    """Assign 2D cross-sectional observations into exact tie-invariant quantile
+    groups ``1..n_groups`` (``0`` for invalid, masked, insufficient, or
+    constant rows).
+
+    Uses exact integer ``2 * average_rank`` and maps each valid asset via
+    ``1 + ((r2 - 1) * n_groups) // (2 * n_valid)``.
+    """
+    if isinstance(n_groups, bool) or not isinstance(n_groups, int) or n_groups < 2:
+        raise ValueError(
+            f"cross_sectional_quantile_groups: n_groups must be an int >= 2, got {n_groups!r}"
+        )
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.ndim != 2:
+        raise ValueError(
+            f"cross_sectional_quantile_groups: values must be 2D, got shape {arr.shape}"
+        )
+    valid = np.isfinite(arr)
+    if mask is not None:
+        m_arr = np.asarray(mask, dtype=bool)
+        if m_arr.shape != arr.shape:
+            raise ValueError(
+                f"cross_sectional_quantile_groups: mask shape {m_arr.shape} != {arr.shape}"
+            )
+        valid &= m_arr
+
+    out = np.zeros(arr.shape, dtype=np.int64)
+    if arr.shape[0] == 0 or arr.shape[1] == 0:
+        return out
+
+    counts = valid.sum(axis=1)
+    const_row = _is_constant_rows(arr, valid, tol=constant_tol)
+    active_rows = (counts >= n_groups) & (~const_row)
+    if not np.any(active_rows):
+        return out
+
+    r2 = _exact_rank_times_two_2d(arr[active_rows], valid[active_rows])
+    denom = (2 * counts[active_rows])[:, None]
+    raw_groups = 1 + ((r2 - 1) * n_groups) // denom
+    raw_groups = np.clip(raw_groups, 1, n_groups)
+    out[active_rows] = np.where(valid[active_rows], raw_groups, 0)
+    return out

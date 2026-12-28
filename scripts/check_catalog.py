@@ -65,13 +65,7 @@ GOLDEN_DATA = ROOT / "tests" / "golden" / "data"
 # Golden anchors that deliberately belong to no public function, with why.
 # Check D's "every frozen file is claimed" rule would otherwise force either
 # a fake catalog entry or the deletion of a useful anchor.
-UNOWNED_ANCHORS = {
-    "evaluation.normal_cdf": "quant_core.evaluation._stats, a private helper the public "
-    "significance functions all route through -- worth freezing on its own, but it is not "
-    "part of the public surface check A enumerates",
-    "evaluation.normal_ppf": "same as evaluation.normal_cdf",
-    "evaluation.t_cdf_df10": "same as evaluation.normal_cdf",
-}
+UNOWNED_ANCHORS: dict[str, str] = {}
 
 # Functions whose output is constant *by definition*, so check D's
 # "a constant anchor cannot detect drift" rule does not apply: the constant

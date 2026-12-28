@@ -155,3 +155,33 @@ def filter_minimum_notional(
     require_non_negative(minimum, name="filter_minimum_notional: minimum")
     notional = np.abs(t) * p
     return np.where(notional < minimum, 0.0, t)
+
+
+def round_tiered_lots(
+    quantities: np.ndarray,
+    *,
+    min_lots: np.ndarray | float,
+    step_lots: np.ndarray | float,
+) -> np.ndarray:
+    """Truncate quantities toward zero using separate minimum and step lots.
+
+    Supports exchange board rules where the minimum entry lot differs from
+    the incremental step (e.g. ``min_lot=200, step_lot=1`` or
+    ``min_lot=100, step_lot=100``). Values with ``|q| < min_lot`` become
+    ``0.0``; otherwise:
+    ``sign(q) * (min_lot + floor((|q| - min_lot + 1e-12) / step_lot) * step_lot)``.
+
+    All lot parameters must be supplied explicitly by the caller (ADR-0005).
+    """
+    q = np.asarray(quantities, dtype=float)
+    require_finite(q, name="round_tiered_lots: quantities")
+    mins = np.broadcast_to(np.asarray(min_lots, dtype=float), q.shape)
+    steps = np.broadcast_to(np.asarray(step_lots, dtype=float), q.shape)
+    require_positive(mins, name="round_tiered_lots: min_lots")
+    require_positive(steps, name="round_tiered_lots: step_lots")
+
+    abs_q = np.abs(q)
+    meets = abs_q + 1e-12 >= mins
+    extra = np.maximum(abs_q - mins, 0.0)
+    rounded_mag = mins + np.floor((extra + 1e-12) / steps) * steps
+    return np.where(meets, np.sign(q) * rounded_mag, 0.0)

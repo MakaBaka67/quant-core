@@ -52,6 +52,7 @@ def alpha_beta(
     periods_per_year: float,
     min_observations: int,
     risk_free: float,
+    annualize_method: str = "geometric",
 ) -> tuple[float, float]:
     """OLS-implied annualized alpha and beta vs. a benchmark.
 
@@ -59,7 +60,19 @@ def alpha_beta(
     fewer than ``min_observations`` common, non-NaN observations remain
     after aligning the two series (matches
     risk_benchmark.py::calculate_alpha_beta).
+
+    Parameters
+    ----------
+    annualize_method : {"geometric", "arithmetic"}
+        ``"geometric"`` (default, matching v1.0.x) compounds daily alpha via
+        ``(1 + alpha_daily) ** periods_per_year - 1``. ``"arithmetic"``
+        computes ``alpha_daily * periods_per_year``.
     """
+    if annualize_method not in {"geometric", "arithmetic"}:
+        raise ValueError(
+            f"alpha_beta: annualize_method must be 'geometric' or 'arithmetic', "
+            f"got {annualize_method!r}"
+        )
     require_series(strategy_returns, "strategy_returns")
     require_series(benchmark_returns, "benchmark_returns")
     require_no_inf(strategy_returns.to_numpy(), "alpha_beta: strategy_returns")
@@ -84,15 +97,18 @@ def alpha_beta(
     covariance = float(np.mean(x_centered * y_centered))
     beta = covariance / var_x if var_x > 1e-24 else 0.0
     alpha_daily = float(np.mean(y_excess) - beta * np.mean(x_excess))
-    base = 1.0 + alpha_daily
-    if base == 0.0:
-        alpha_annual = -1.0
-    elif base < 0.0:
-        alpha_annual = float("nan")
-    elif not np.isfinite(base) or np.log(base) * periods_per_year >= 709.0:
-        alpha_annual = float("inf")
+    if annualize_method == "arithmetic":
+        alpha_annual = alpha_daily * periods_per_year
     else:
-        alpha_annual = float(base**periods_per_year - 1.0)
+        base = 1.0 + alpha_daily
+        if base == 0.0:
+            alpha_annual = -1.0
+        elif base < 0.0:
+            alpha_annual = float("nan")
+        elif not np.isfinite(base) or np.log(base) * periods_per_year >= 709.0:
+            alpha_annual = float("inf")
+        else:
+            alpha_annual = float(base**periods_per_year - 1.0)
     return alpha_annual, beta
 
 
@@ -379,3 +395,72 @@ def downside_deviation(
     if len(downside) < 2:
         return 0.0
     return float(downside.std() * np.sqrt(periods_per_year))
+
+
+def downside_beta(
+    strategy_returns: pd.Series,
+    benchmark_returns: pd.Series,
+    *,
+    threshold: float = 0.0,
+    min_observations: int = 5,
+) -> float:
+    """Beta estimated conditional on benchmark returns strictly below ``threshold``.
+
+    Returns ``NaN`` when fewer than ``min_observations`` qualifying pairs
+    remain or benchmark variance is degenerate (``<= 1e-24``).
+    """
+    require_series(strategy_returns, "strategy_returns")
+    require_series(benchmark_returns, "benchmark_returns")
+    require_no_inf(strategy_returns.to_numpy(), "downside_beta: strategy_returns")
+    require_no_inf(benchmark_returns.to_numpy(), "downside_beta: benchmark_returns")
+    require_finite(threshold, "downside_beta: threshold")
+    require_positive_integer(min_observations, "downside_beta: min_observations")
+    s_aligned, b_aligned = strategy_returns.dropna().align(benchmark_returns.dropna(), join="inner")
+    mask = b_aligned < threshold
+    if int(mask.sum()) < min_observations:
+        return float("nan")
+    s_vals = s_aligned[mask].to_numpy(dtype=float)
+    b_vals = b_aligned[mask].to_numpy(dtype=float)
+    var_b = float(np.var(b_vals, ddof=1))
+    if var_b <= 1e-24 or not np.isfinite(var_b):
+        return float("nan")
+    cov = float(np.cov(s_vals, b_vals, ddof=1)[0, 1])
+    return float(cov / var_b)
+
+
+def tail_correlation(
+    strategy_returns: pd.Series,
+    benchmark_returns: pd.Series,
+    *,
+    quantile: float = 0.1,
+    min_observations: int = 5,
+) -> float:
+    """Pearson correlation conditional on benchmark returns at or below
+    the lower ``quantile`` tail threshold.
+
+    Returns ``NaN`` when fewer than ``min_observations`` tail pairs remain
+    or either series has zero variance in the tail.
+    """
+    require_series(strategy_returns, "strategy_returns")
+    require_series(benchmark_returns, "benchmark_returns")
+    require_no_inf(strategy_returns.to_numpy(), "tail_correlation: strategy_returns")
+    require_no_inf(benchmark_returns.to_numpy(), "tail_correlation: benchmark_returns")
+    require_finite(quantile, "tail_correlation: quantile")
+    if not 0.0 < quantile < 1.0:
+        raise ValueError(f"tail_correlation: quantile must be in (0, 1), got {quantile!r}")
+    require_positive_integer(min_observations, "tail_correlation: min_observations")
+    s_aligned, b_aligned = strategy_returns.dropna().align(benchmark_returns.dropna(), join="inner")
+    if len(b_aligned) < min_observations:
+        return float("nan")
+    cutoff = float(b_aligned.quantile(quantile))
+    mask = b_aligned <= cutoff
+    if int(mask.sum()) < min_observations:
+        return float("nan")
+    s_vals = s_aligned[mask].to_numpy(dtype=float)
+    b_vals = b_aligned[mask].to_numpy(dtype=float)
+    std_s = float(np.std(s_vals, ddof=1))
+    std_b = float(np.std(b_vals, ddof=1))
+    if std_s <= 1e-15 or std_b <= 1e-15:
+        return float("nan")
+    cov = float(np.cov(s_vals, b_vals, ddof=1)[0, 1])
+    return float(np.clip(cov / (std_s * std_b), -1.0, 1.0))

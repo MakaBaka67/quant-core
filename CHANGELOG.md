@@ -14,6 +14,66 @@ a bug fix) is always called out explicitly with what changed, why, who is
 affected, and what to do, per docs/versioning.md section 4. Everything else
 here is an interface or implementation change and carries no such warning.
 
+## [1.1.0] - 2026-12-27
+
+Targeted capability consolidation release closing downstream bypass gaps, plus
+initial-wealth baseline anchoring for return-based drawdowns (`c0bf96c`). Zero
+existing golden anchor files modified.
+
+### Added
+
+- **Public distribution stats** (`quant_core.evaluation.stats`): promoted
+  `normal_cdf` (using `math.erfc` for far-left-tail precision), `normal_ppf`,
+  `t_sf` (hardened `fpmin=1e-300`, `max_iter=300`, `log1p(-x)`, underflow
+  guard, and `NaN` preservation), `t_cdf`, and added
+  `student_t_two_sided_pvalue`.
+- **Inference & overfitting** (`quant_core.evaluation.significance`):
+  `newey_west_variance`, `newey_west_effective_sample_size`,
+  `newey_west_ols` (with optional uncompressed calendar-grid `valid_mask` and
+  `NeweyWestOLSResult`), `single_series_cscv_pbo`, and `benjamini_yekutieli`.
+- **Resampling** (`quant_core.evaluation.resampling`): `block_sign_flip_test`
+  (preserving autocorrelation with Phipson-Smyth `+1` p-value) and
+  `block_bootstrap_path_metrics` (moving/circular block bootstrap returning
+  `cagr`, `sharpe`, and 1.0-anchored `max_drawdown` distributions).
+- **Performance & benchmark** (`quant_core.evaluation`):
+  `lo_sharpe_inference`, `downside_beta`, and `tail_correlation`.
+- **Vectorized 2D IC & grouping** (`quant_core.evaluation.ic`):
+  `masked_cross_sectional_ic` (exact integer `2 * average_rank`, zero Python
+  fallback on ties, scale-invariant constant guard) and
+  `cross_sectional_quantile_groups`.
+- **Portfolio & risk** (`quant_core.portfolio.projection`,
+  `quant_core.risk.covariance`): `project_capped_weights` (box + simultaneous
+  multi-partition group caps, redistributing or cap-to-cash, with
+  `"cash"|"relax"|"raise"` infeasibility modes) and
+  `ledoit_wolf_correlation_shrinkage` (`O(T * N + N^2)` dual-Gram estimator).
+- **Signals** (`quant_core.signals.ranking`): `rank_buffer_selection`
+  (deterministic cross-sectional top-k selection with rank-buffer hysteresis,
+  optional `max_replace`, `min_score`, `forced_hold`, and `max_per_group`).
+- **Factors & indicators** (`quant_core.factors`, `quant_core.indicators`):
+  `fwl_neutralize`, `rank_gaussian`, `scale_l1`, `causal_ema`, and `exp_wma`.
+- **Execution** (`quant_core.execution`): `round_tiered_lots` (separate
+  explicit `min_lots` and `step_lots`) and `trade_fee` (explicit rate inputs).
+- **Options** (`quant_core.options`): `black_scholes_price`,
+  `black_scholes_greeks` (returning `OptionGreeks`), and
+  `implied_volatility`.
+- **Backward-compatible keyword extensions** (all defaults preserve exact
+  v1.0.2 outputs):
+  - `deflated_sharpe_ratio`: `effective_n_method`, `maxlags`, `moment_floor`
+  - `benjamini_hochberg`: `total_trials`
+  - `sharpe_ratio`: `ddof`
+  - `sortino_ratio`: `method` (`"downside_std" | "target_semideviation"`)
+  - `drawdown_series`, `max_drawdown`, `calmar_ratio`: `anchor_initial`
+  - `alpha_beta`: `annualize_method` (`"geometric" | "arithmetic"`)
+  - `historical_cvar`: `boundary_tolerance`
+  - `brinson_attribution`: `method` (`"bhb" | "bf"`)
+
+### Fixed
+
+- Included round 2–4 redteam audit hardening (`0b7b25d`): nullable dtype
+  handling, numerical overflow guards, scalar parameter checks, and PIT
+  alignment fixes (with full regression suite in
+  `tests/unit/test_redteam_audit_regressions.py`).
+
 ## [1.0.2] - 2026-12-25
 
 Closeout stabilization release aligning downstream pins across the core quant
