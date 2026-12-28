@@ -200,3 +200,9 @@ def test_performance_functions_do_not_mutate_input(series_factory):
     max_drawdown(returns)
     pd.testing.assert_series_equal(prices, before)
     pd.testing.assert_series_equal(returns, returns_before)
+
+
+@pytest.mark.parametrize("method", ["geometric", "arithmetic"])
+@pytest.mark.parametrize("values", [[-0.1], [-0.1, 0.0, 0.01], [0.0, -0.1, 0.01]])
+def test_initial_loss_included(method, values):
+    assert max_drawdown(pd.Series(values), method=method) == pytest.approx(-0.1)

@@ -252,7 +252,7 @@ def drawdown_series(nav: pd.Series) -> DrawdownResult:
 
 
 def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
-    """Maximum drawdown from a *return* series (negative value).
+    """Maximum drawdown including initial wealth 1 (arithmetic baseline 0).
 
     Parameters
     ----------
@@ -266,15 +266,15 @@ def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
     """
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "max_drawdown: returns")
-    if len(valid) < 2:
+    if valid.empty:
         return 0.0
     if method == "arithmetic":
         cum = valid.cumsum()
-        peak = cum.cummax()
+        peak = cum.cummax().clip(lower=0.0)
         return float((cum - peak).min())
     if method == "geometric":
         nav = (1.0 + valid).cumprod()
-        peak = nav.cummax()
+        peak = nav.cummax().clip(lower=1.0)
         return float((nav / peak - 1.0).min())
     raise ValueError(
         f"max_drawdown: unknown method {method!r}, expected 'geometric' or 'arithmetic'"
