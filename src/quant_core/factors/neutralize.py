@@ -104,8 +104,8 @@ def fwl_neutralize(
             f"fwl_neutralize: min_cross_section must be a positive int, got {min_cross_section!r}"
         )
     controls = list(style_controls)  # type: ignore[call-overload]
-    for idx, ctrl in enumerate(controls):
-        require_dataframe(ctrl, f"style_controls[{idx}]")
+    for control_index, ctrl in enumerate(controls):
+        require_dataframe(ctrl, f"style_controls[{control_index}]")
     if eligible is not None:
         require_dataframe(eligible, "eligible")
 
