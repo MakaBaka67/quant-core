@@ -7,9 +7,10 @@ why the third (jk2bt) could not be included.
 ``_exit_tradable(bar, side="long")`` answers "can we exit a long
 position", i.e. sell -> matches :func:`is_sellable`. ``side="short"``
 answers "can we exit a short position", i.e. buy to cover -> matches
-:func:`is_buyable`. Both use the same multiplicative tolerance form
-(``limit * (1 +/- tolerance)``) this module's default ``tolerance=0.001``
-reproduces exactly.
+:func:`is_buyable`. SAA uses an absolute half-cent band.
+Pass its exact cutoff with zero extra tolerance. Dividing the half-cent by
+the limit and multiplying back can move the inclusive boundary by one ulp.
+The core default remains a relative 0.001.
 """
 
 from __future__ import annotations
@@ -23,7 +24,12 @@ from tests.differential._oracles import require_module_from_env
 
 
 @pytest.fixture
-def accounting():
+def accounting(monkeypatch):
+    import os
+    from pathlib import Path
+
+    if root := os.environ.get("SHORT_ALPHA_ADMISSION_PATH"):
+        monkeypatch.syspath_prepend(str(Path(root) / "src"))
     return require_module_from_env(
         "SHORT_ALPHA_ADMISSION_PATH", "src/short_alpha_admission/execution/accounting.py"
     )
@@ -43,7 +49,9 @@ def accounting():
 def test_is_sellable_matches_exit_tradable_long(accounting, close, down_limit, volume):
     bar = pd.Series({"close": close, "down_limit": down_limit, "volume": volume})
     want = accounting._exit_tradable(bar, side="long")
-    got = bool(is_sellable([close], down_limit=[down_limit], volume=[volume])[0])
+    got = bool(
+        is_sellable([close], down_limit=[down_limit + 0.005], volume=[volume], tolerance=0.0)[0]
+    )
     assert got == want
 
 
@@ -60,7 +68,7 @@ def test_is_sellable_matches_exit_tradable_long(accounting, close, down_limit, v
 def test_is_buyable_matches_exit_tradable_short(accounting, close, up_limit, volume):
     bar = pd.Series({"close": close, "up_limit": up_limit, "volume": volume})
     want = accounting._exit_tradable(bar, side="short")
-    got = bool(is_buyable([close], up_limit=[up_limit], volume=[volume])[0])
+    got = bool(is_buyable([close], up_limit=[up_limit - 0.005], volume=[volume], tolerance=0.0)[0])
     assert got == want
 
 
@@ -73,5 +81,7 @@ def test_is_sellable_matches_exit_tradable_long_randomized(accounting, seed):
         volume = float(rng.choice([0.0, rng.uniform(1.0, 1000.0)]))
         bar = pd.Series({"close": close, "down_limit": down_limit, "volume": volume})
         want = accounting._exit_tradable(bar, side="long")
-        got = bool(is_sellable([close], down_limit=[down_limit], volume=[volume])[0])
+        got = bool(
+            is_sellable([close], down_limit=[down_limit + 0.005], volume=[volume], tolerance=0.0)[0]
+        )
         assert got == want, (close, down_limit, volume)

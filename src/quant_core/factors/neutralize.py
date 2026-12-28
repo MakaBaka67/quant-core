@@ -84,7 +84,7 @@ def fwl_neutralize(
     fixed effects and zero or more continuous style controls.
 
     For each date:
-      1. Restricts to rows where ``eligible`` is ``True`` (if provided),
+      1. Restricts to rows where ``eligible`` is ``True`` (missing entries excluded),
          ``panel`` and all ``style_controls`` are finite, and ``industry``
          (if provided) is non-null.
       2. Requires ``n >= min_cross_section`` and ``n > n_groups + k``.
@@ -124,7 +124,11 @@ def fwl_neutralize(
     k = len(style_arrs)
 
     if eligible is not None:
-        e_arr = eligible.reindex(index=dates, columns=cols, fill_value=False).to_numpy(dtype=bool)
+        e_arr = (
+            eligible.reindex(index=dates, columns=cols)
+            .eq(True)
+            .to_numpy(dtype=bool, na_value=False)
+        )
     else:
         e_arr = np.ones((n_t, n_n), dtype=bool)
 

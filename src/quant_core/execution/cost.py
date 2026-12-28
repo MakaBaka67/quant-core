@@ -112,7 +112,7 @@ def turnover_cost(
     value's share of AUM, plus :func:`almgren_chriss_impact` on the traded
     value (skipped if that symbol's ``adv_20d`` is non-positive or
     missing; a missing ``volatility`` entry falls back to ``0.02``).
-    Matches market_impact.py::compute_turnover_cost exactly, including
+    Uses sell-only duty. The legacy source charged both legs. Retains
     its signature: ``prices`` is accepted but never read in the source
     either -- it is kept here rather than dropped, per extraction
     discipline (fixing/cleaning up the source mid-port is a separate,

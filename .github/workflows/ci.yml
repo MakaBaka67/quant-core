@@ -110,9 +110,8 @@ jobs:
   # Turns docs/versioning.md section 5's "每个公共数值函数至少一个锚点" into
   # a gate. This needs its own job because it must run the *whole* golden
   # suite in one process: the map tests/golden/_coverage.py records is only
-  # complete if no golden test was skipped, and this job deliberately
-  # never installs cvxpy (it proves the zero-dependency import path), which
-  # skips the solver-backed portfolio anchors.
+  # complete if no golden test was skipped, so this job installs cvxpy
+  # to include solver-backed portfolio anchors.
   golden-coverage:
     runs-on: ubuntu-latest
     steps:
@@ -137,7 +136,7 @@ jobs:
   # private sibling repo, so this needs a PAT/App token with read access to
   # it, stored as the ANALYSIS_V2_CHECKOUT_TOKEN repo secret. Without that
   # secret the job still runs (so it never blocks a fork/external PR) but
-  # every test in tests/differential skips -- see tests/differential/_oracles.py.
+  # only tests requiring that checkout skip -- see tests/differential/_oracles.py.
   # docs/migration/catalog.yaml's `oracle:` field is the source of truth for
   # which functions this actually exercises; see check_catalog.py's
   # full-oracle-only assertion.
@@ -166,6 +165,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yuping322/analysis_v2
+          ref: 690bce0ce64364accee7c86e43a958e01a75d3fc
           token: ${{ secrets.ANALYSIS_V2_CHECKOUT_TOKEN }}
           path: oracle-analysis_v2
       # Batch 18 added a market_rules differential test against
@@ -180,12 +180,15 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: yuping322/short-alpha-admission
+          ref: f75762c1b6e07897ee97cde31ba4f1da379c13a9
           token: ${{ secrets.SHORT_ALPHA_ADMISSION_CHECKOUT_TOKEN }}
           path: oracle-short-alpha-admission
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[dev,oracle,solver]"
+      - name: check types with solver installed
+        run: mypy src/quant_core
       - name: run differential tests
         env:
           ANALYSIS_V2_CHECKOUT_TOKEN: ${{ secrets.ANALYSIS_V2_CHECKOUT_TOKEN }}

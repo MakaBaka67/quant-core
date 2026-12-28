@@ -28,10 +28,15 @@
 向量化回测明确采用：目标权重相对总组合价值（含现金）漂移、现金收益为零、缺失价格拒绝、
 首次观察期无历史换手，以及正数交易成本从毛收益中扣除。
 
+从 v2.0.0 起，`rebalance_backtest` 对每个右闭区间取最后一个目标，在区间右端生效。
+空区间继续持有并漂移。两个时间索引必须严格递增且无重复。目标时间表示可以获得该期收益的时间，
+收盘后才生成的决策须先移到下一可执行期。例如首日为 1 月 5 日，频率为 `3D`，则 1 月 7 日
+的目标最早在 1 月 8 日生效，不会用于计算 1 月 6 日的收益。
+
 ### 向量化参考函数
 
 ```python
-backtest_weights(weights, returns, *, costs=None, lag=1)
+backtest_weights(weights, returns, *, lag=1, cost_model=None)
 rebalance_backtest(prices, target_weights, *, frequency, cost_model=None)
 ```
 

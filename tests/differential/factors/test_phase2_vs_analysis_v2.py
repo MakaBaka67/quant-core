@@ -70,7 +70,16 @@ def test_ts_regression_matches_legacy_all_rettypes(p2, series_factory):
     for rettype in (0, 1, 2, 3):
         ours = ts_regression(y, x, window=10, rettype=rettype)
         theirs = p2.ts_regression(y, x, 10, 0, rettype)
-        np.testing.assert_allclose(ours.to_numpy(), theirs.to_numpy(), equal_nan=True, rtol=1e-8)
+        # A line through the first two points has an exact zero residual.
+        # Allow roundoff from centering and subtracting the fitted values
+        # at unit scale. Keep the relative tolerance for nonzero results.
+        np.testing.assert_allclose(
+            ours.to_numpy(),
+            theirs.to_numpy(),
+            equal_nan=True,
+            rtol=1e-8,
+            atol=64 * np.finfo(float).eps,
+        )
 
 
 def test_normalize_matches_legacy(p2, series_factory):

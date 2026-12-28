@@ -68,7 +68,14 @@ def test_turnover_cost_matches_source(market_impact, seed):
     aum = 1e7
 
     got = turnover_cost(w_before, w_after, prices, adv, vol, aum)
-    want = market_impact.compute_turnover_cost(w_before, w_after, prices, adv, vol, aum)
+    # The reference charges duty on both legs. Use its impact and
+    # commission, then apply duty to the independently summed sales.
+    want = (
+        market_impact.compute_turnover_cost(
+            w_before, w_after, prices, adv, vol, aum, stamp_duty_bps=0.0
+        )
+        + 5.0 * (w_before - w_after).clip(lower=0.0).sum()
+    )
     assert got == pytest.approx(want)
 
 

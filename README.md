@@ -1,5 +1,7 @@
 # quant-core
 
+**v2.0.0 is feature-frozen.** Maintenance covers bugs, numerical or memory issues and compatibility. Review the [four numerical changes](CHANGELOG.md) before upgrading. Pin `v1.1.0` for historical comparisons.
+
 **The SciPy of Quantitative Research & Validation.**
 
 [中文文档](README.zh-CN.md) · [Documentation](docs/index.md) · [Numerical Comparison](docs/numerical-comparison.md) · [Benchmarks](docs/benchmarks.md) · [Changelog](CHANGELOG.md)
@@ -9,20 +11,20 @@
 - **Pure Python wheel, minimal footprint**: depends only on `numpy` and `pandas` (with `cvxpy` optional for convex solvers). Zero C compilation, zero broker/database I/O, zero framework lock-in.
 - **Zero silent semantic traps**: financial conventions that routinely diverge across research codebases—such as `periods_per_year`, `winsorize(method=...)`, `min_observations`, `ddof`, and random seeds—are explicit parameters with no hidden defaults.
 - **Immutable & axis-polymorphic**: inputs are never mutated in place, and time-series / indicator operators satisfy `f(panel)[col] == f(panel[col])` identically across `pd.Series` and `pd.DataFrame`.
-- **Auditable 6-layer verification**: 1,994+ automated tests spanning unit tests, Hypothesis mathematical property tests, independent oracle differential tests (TA-Lib, SciPy, statsmodels, scikit-learn, empyrical-reloaded), frozen golden numerical anchors, end-to-end integration tests, and large-panel benchmarks.
+- **Auditable 6-layer verification**: 1,994+ automated tests spanning unit tests, mathematical property tests, independent oracle differential tests (TA-Lib, SciPy, statsmodels, scikit-learn, empyrical-reloaded), frozen golden numerical anchors, end-to-end integration tests, and large-panel benchmarks.
 
 ## Installation
 
 ```bash
-pip install quant-core
+pip install "quant-core @ git+https://github.com/yuping322/quant-core.git@v2.0.0"
 
 # With convex portfolio optimization solvers (cvxpy)
-pip install "quant-core[solver]"
+pip install "quant-core[solver] @ git+https://github.com/yuping322/quant-core.git@v2.0.0"
 ```
 
-Requires Python 3.11+, NumPy 1.26–2.4, and pandas 2.2.x.
+Requires Python 3.11+, NumPy >=1.26, <3, and pandas >=2.2, <3.
 
-## Core Modules (248 Audited Public Functions)
+## Core Modules (278 Audited Public Functions)
 
 | Module | Scope |
 | :--- | :--- |

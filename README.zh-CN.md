@@ -1,5 +1,7 @@
 # quant-core
 
+**v2.0.0 已冻结功能。** 后续仅修复缺陷、数值或内存问题及兼容性问题。升级前请阅读[四项数值变化](CHANGELOG.md)，复现旧结果时固定到 `v1.1.0`。
+
 **量化研究与统计验证领域的 SciPy（The SciPy of Quantitative Research & Validation）。**
 
 [English README](README.md) · [完整文档](docs/index.md) · [外部库数值对拍](docs/numerical-comparison.md) · [千万级面板性能基准](docs/benchmarks.md) · [变更日志](CHANGELOG.md)
@@ -9,20 +11,20 @@
 - **纯 Python 单包、极简依赖**：核心仅依赖 `numpy` 与 `pandas`（凸优化求解器 `cvxpy` 为可选依赖），免 C 编译、零数据源/数据库耦合、零交易框架绑架。
 - **零隐性口径陷阱**：所有在量化代码中容易静默分叉的金融语义参数（`periods_per_year`、`winsorize(method=...)`、`min_observations`、`ddof`、随机种子）均强制显式声明，杜绝静默默认值。
 - **输入不可变与轴多态**：严禁原地修改调用方数据；时序与技术指标算子严格满足 `f(panel)[col] == f(panel[col])`，`Series` 与 `DataFrame` 数学完全等价。
-- **可审计六层验证体系**：内置 1,994+ 自动化测试，覆盖单元测试、Hypothesis 数学不变量属性测试、独立第三方库差分对拍（TA-Lib、SciPy、statsmodels、scikit-learn、empyrical-reloaded）、冻结 Golden 数值锚点、端到端集成测试与千万级大面板基准测试。
+- **可审计六层验证体系**：内置 1,994+ 自动化测试，覆盖单元测试、数学不变量属性测试、独立第三方库差分对拍（TA-Lib、SciPy、statsmodels、scikit-learn、empyrical-reloaded）、冻结 Golden 数值锚点、端到端集成测试与千万级大面板基准测试。
 
 ## 安装
 
 ```bash
-pip install quant-core
+pip install "quant-core @ git+https://github.com/yuping322/quant-core.git@v2.0.0"
 
 # 安装可选凸优化求解器（cvxpy）
-pip install "quant-core[solver]"
+pip install "quant-core[solver] @ git+https://github.com/yuping322/quant-core.git@v2.0.0"
 ```
 
-运行环境要求：Python 3.11+、NumPy 1.26–2.4、pandas 2.2.x。
+运行环境要求：Python 3.11+、NumPy >=1.26, <3、pandas >=2.2, <3。
 
-## 核心模块（248 项审计级公开函数）
+## 核心模块（278 项审计级公开函数）
 
 | 模块 | 核心能力 |
 | :--- | :--- |

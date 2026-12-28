@@ -16,7 +16,7 @@ writing this module: ``analysis_v2/indicators/price_limit.py`` (board-type
 percentage lookup + a ``pct - 0.001`` tolerance band on the price change)
 and ``short-alpha-admission/execution/accounting.py::_exit_tradable``
 (direct ``up_limit``/``down_limit`` bar fields + a ``0.999``/``1.001``
-multiplicative tolerance). A third implementation named in ADR-0005,
+multiplicative tolerance at migration, now an absolute 0.005 in SAA). A third implementation named in ADR-0005,
 ``jk2bt/api/limit_api.py``, could not be compared: the ``jk2bt`` repository
 is public but currently empty (checked directly, not assumed). This
 module follows the SAA shape (a limit *price*, not a percentage, is the

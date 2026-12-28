@@ -14,6 +14,48 @@ a bug fix) is always called out explicitly with what changed, why, who is
 affected, and what to do, per docs/versioning.md section 4. Everything else
 here is an interface or implementation change and carries no such warning.
 
+## [2.0.0] - 2026-12-28
+
+This maintenance release changes numerical results in four cases. Public
+signatures are unchanged. Pin `v1.1.0` to reproduce affected historical
+runs. Recompute results from the first affected observation before comparing
+them with the new version.
+
+### Numerical semantics (major)
+
+- **Rebalancing** — `rebalance_backtest` now schedules the last eligible
+  target at each right-closed interval's right boundary. Left labels could
+  apply a future target to earlier returns. Multi-day and period-start
+  schedules can change NAV, turnover and costs. Use strictly increasing,
+  unique timestamps. Date each target at the first return it can earn.
+  Shift decisions made at the close before supplying them.
+- **Portfolio caps** — `project_capped_weights` now checks joint capacity
+  when proportional redistribution stalls. Holding a shared asset could
+  previously make a feasible portfolio appear infeasible. Check investment
+  levels and group exposure for overlapping partitions in all three modes.
+  Minimum holdings above the budget now raise `InfeasibleError`. Resolve
+  conflicting lower bounds before rerunning. Proportional relaxation needs
+  positive capacity.
+- **Eligibility** — `fwl_neutralize` excludes missing eligibility flags.
+  A missing flag could admit an outlier and change every residual for that
+  date. Review affected cross sections and provide explicit eligibility.
+- **Forced holdings** — `rank_buffer_selection` now retains forced
+  incumbents on empty score dates and ignores missing nullable scores.
+  Previously an empty panel could drop the entire selection. Review turnover
+  on dates with missing scores and supply the intended forced holdings.
+
+### Verification and maintenance
+
+- Added regression tests, causal prefix checks and independent SciPy linear
+  program comparisons for portfolio capacity. Kept existing golden values.
+- Pinned external reference revisions and aligned transaction-cost and
+  price-limit comparisons with their documented conventions. Core defaults
+  for sell-side duty and relative price tolerance are unchanged.
+- Checked solver scalar outputs and added type checking with CVXPY installed.
+  Updated the lockfile to the supported pandas 2.x range.
+- Feature development remains closed. Maintenance is limited to reproducible
+  bugs, numerical or memory issues and compatibility fixes.
+
 ## [1.1.0] - 2026-12-27
 
 Targeted capability consolidation release closing downstream bypass gaps, plus

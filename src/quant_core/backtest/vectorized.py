@@ -151,8 +151,11 @@ def rebalance_backtest(
     """Backtest where ``target_weights`` gives target weights at whatever
     dates it is defined; those are resampled to ``frequency`` (a pandas
     offset alias, e.g. ``"ME"`` or ``"W"`` -- the last available target
-    within each period is the one used), then genuinely *held with drift*
-    until the next rebalance point: between rebalances, each asset's
+    at or before the right boundary of each interval is used). Each target
+    must already be effective for the return dated at its timestamp. Shift
+    close-based decisions to their first eligible return before calling.
+    Both inputs require a strictly increasing DatetimeIndex. Between
+    boundaries positions are *held with drift*. Each asset's
     dollar value moves with its own price, so the realized weight drifts
     away from the target (e.g. the winners' weight rises) rather than
     being silently re-targeted every day -- a prior version of this
@@ -226,7 +229,29 @@ def rebalance_backtest(
     # missing prices in later rows are rejected above rather than forward-filled.
     returns = prices.pct_change(fill_method=None).fillna(0.0)
 
-    rebalance_points = target_weights.resample(frequency).last().dropna(how="all")
+    for name, index in (("prices", prices.index), ("target_weights", target_weights.index)):
+        if (
+            not isinstance(index, pd.DatetimeIndex)
+            or not index.is_monotonic_increasing
+            or not index.is_unique
+            or index.hasnans
+        ):
+            raise ValueError(
+                f"rebalance_backtest: {name} needs a strictly increasing DatetimeIndex"
+            )
+
+    # A left-labelled bin's last observation can be days in the future.
+    # Use exact right boundaries even for calendar offsets (pandas may
+    # otherwise include an entire final day at its midnight label).
+    boundaries = target_weights.resample(frequency, closed="right", label="right").size().index
+    if boundaries[-1] < target_weights.index[-1]:
+        boundaries = boundaries.append(
+            pd.DatetimeIndex([boundaries[-1] + pd.tseries.frequencies.to_offset(frequency)])
+        )
+    slots = boundaries.searchsorted(target_weights.index, side="left")
+    keep = np.r_[slots[1:] != slots[:-1], True]
+    rebalance_points = target_weights.iloc[keep].set_axis(boundaries[slots[keep]])
+
     # An id per scheduled rebalance (not the weight values themselves) is
     # what identifies a rebalance day -- two consecutive schedule entries
     # can legitimately have identical target weights.

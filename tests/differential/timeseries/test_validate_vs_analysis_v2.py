@@ -21,7 +21,7 @@ from quant_core.timeseries.validate import (
     unit_sanity_mask,
     validate_ohlc,
 )
-from tests.differential._oracles import require_analysis_v2_dotted, require_analysis_v2_module
+from tests.differential._oracles import require_analysis_v2_module
 
 
 @pytest.fixture
@@ -31,7 +31,8 @@ def quality_gate():
 
 @pytest.fixture
 def comparator():
-    return require_analysis_v2_dotted("analysis_v2.data_quality.comparator")
+    # Load the archived formula, bypassing the package's qdata proxy.
+    return require_analysis_v2_module("analysis_v2/data_quality/comparator.py")
 
 
 def _issue_count(issues, check_name):

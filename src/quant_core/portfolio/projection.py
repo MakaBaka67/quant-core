@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from quant_core._validate import require_finite, require_non_negative
-from quant_core.exceptions import InfeasibleError
+from quant_core.exceptions import InfeasibleError, NumericalError
 
 GroupCapSpec = tuple[np.ndarray, Mapping[object, float] | float]
 
@@ -65,16 +65,99 @@ def _scale_group_down(
     if cur_sum <= cap:
         return
     lb_sum = float(np.sum(lb[mask]))
-    if lb_sum <= cap + 1e-15:
-        excess = w[mask] - lb[mask]
-        excess_sum = float(np.sum(excess))
-        if excess_sum > 0.0:
-            scale = max(0.0, (cap - lb_sum) / excess_sum)
-            w[mask] = lb[mask] + excess * scale
-        else:
-            w[mask] = lb[mask]
-    elif cur_sum > 0.0:
-        w[mask] *= cap / cur_sum
+    excess = w[mask] - lb[mask]
+    excess_sum = float(np.sum(excess))
+    if excess_sum > 0.0:
+        scale = max(0.0, (cap - lb_sum) / excess_sum)
+        w[mask] = lb[mask] + excess * scale
+
+
+def _max_investment(
+    lb: np.ndarray,
+    ub: np.ndarray,
+    constraints: list[tuple[np.ndarray, float]],
+    target: float,
+    tol: float,
+) -> np.ndarray:
+    """Maximize invested weight when proportional filling stalls.
+
+    After subtracting mandatory holdings, zero is a feasible starting
+    point. A bounded-variable simplex lets us *reduce* a holding shared
+    by two saturated groups to make room in both. Keep box limits as
+    variable bounds, not an n-by-n identity matrix. The last row stores
+    negative reduced costs. A complemented variable measures distance
+    from its upper bound instead of its lower bound.
+    """
+    n = lb.size
+    m = len(constraints) + 1
+    table = np.empty((m + 1, n + 1))
+    for row, (mask, cap) in enumerate(constraints):
+        table[row, :-1] = mask
+        table[row, -1] = max(0.0, cap - float(lb[mask].sum()))
+    table[m - 1, :-1] = 1.0
+    table[m - 1, -1] = max(0.0, target - float(lb.sum()))
+    table[m, :-1] = -1.0
+    table[m, -1] = 0.0
+
+    bounds = np.r_[ub - lb, np.full(m, np.inf)]
+    flipped = np.zeros(n + m, dtype=bool)
+    basic = np.arange(n, n + m)  # Initially the group and budget slacks.
+    nonbasic = np.arange(n)
+    eps = 64 * np.finfo(float).eps
+    for _ in range(20 * (m + n)):
+        candidates = np.flatnonzero((table[m, :-1] < -eps) & (bounds[nonbasic] > 0))
+        if not candidates.size:
+            break
+        # Bland's rule resolves degenerate vertices deterministically.
+        j = candidates[np.argmin(nonbasic[candidates])]
+        entering = nonbasic[j]
+        direction = table[:m, j]
+        b = table[:m, -1]
+        steps = np.full(m, np.inf)
+        down = direction > eps
+        up = direction < -eps
+        steps[down] = b[down] / direction[down]
+        steps[up] = (bounds[basic[up]] - b[up]) / -direction[up]
+        np.maximum(steps, 0.0, out=steps)
+        step = steps.min()
+        if bounds[entering] < step:
+            # Entering variable reaches its other bound without a pivot.
+            table[:, -1] -= table[:, j] * bounds[entering]
+            table[:, j] *= -1
+            flipped[entering] = ~flipped[entering]
+            continue
+        if not np.isfinite(step):
+            raise NumericalError("project_capped_weights: unstable budget constraint")
+        ties = np.flatnonzero(steps == step)
+        i = ties[np.argmin(basic[ties])]
+        leaving = basic[i]
+        if up[i]:
+            table[i] *= -1
+            table[i, -1] += bounds[leaving]
+            flipped[leaving] = ~flipped[leaving]
+
+        # Exchange the entering column with the leaving basic variable.
+        col = table[:, j].copy()
+        table[:, j] = 0.0
+        table[i, j] = 1.0
+        table[i] /= col[i]
+        col[i] = 0.0
+        table -= col[:, None] * table[i]
+        basic[i], nonbasic[j] = entering, leaving
+    else:
+        raise NumericalError("project_capped_weights: feasibility search did not converge")
+
+    values = np.zeros(n + m)
+    values[basic] = table[:m, -1]
+    values[flipped] = bounds[flipped] - values[flipped]
+    result = np.clip(lb + values[:n], lb, ub)
+    if (
+        not np.isfinite(result).all()
+        or result.sum() > target + tol
+        or any(result[mask].sum() > cap + tol for mask, cap in constraints)
+    ):
+        raise NumericalError("project_capped_weights: residual constraint violation")
+    return result
 
 
 def project_capped_weights(
@@ -115,6 +198,10 @@ def project_capped_weights(
         ``"cash"`` leaves residual unallocated (``sum <= target_sum``);
         ``"relax"`` proportionally relaxes upper/group caps so
         ``sum == target_sum``; ``"raise"`` raises :class:`InfeasibleError`.
+        Mandatory lower bounds exceeding the budget always raise. A group
+        cap below its mandatory holdings raises unless explicitly relaxed.
+        If proportional redistribution stalls, a bounded simplex checks
+        feasibility before any cap is relaxed.
     """
     if infeasible not in {"cash", "relax", "raise"}:
         raise ValueError(
@@ -139,6 +226,8 @@ def project_capped_weights(
 
     n = w_in.shape[0]
     if n == 0:
+        if redistribute and target_sum > tolerance and infeasible != "cash":
+            raise InfeasibleError("project_capped_weights: no assets for a positive budget")
         return np.array([], dtype=float)
 
     lb = np.broadcast_to(np.asarray(lower_bounds, dtype=float), (n,)).copy()
@@ -155,69 +244,25 @@ def project_capped_weights(
 
     constraints = _normalize_group_constraints(n, group_caps)
 
+    lb_sum = float(lb.sum())
+    if lb_sum > target_sum + tolerance:
+        raise InfeasibleError("project_capped_weights: lower bounds exceed budget")
+    if any(lb[m].sum() > cap + tolerance for m, cap in constraints):
+        if infeasible != "relax":
+            raise InfeasibleError("project_capped_weights: lower bounds exceed group cap")
+        constraints = [(m, max(cap, float(lb[m].sum()))) for m, cap in constraints]
+
     if target_sum == 0.0:
         return np.zeros(n, dtype=float)
 
+    w = np.clip(w_in, lb, ub)
     if not redistribute:
-        w = np.clip(w_in, lb, ub)
-        for _ in range(max_iterations):
-            prev = w.copy()
-            for mask, cap in constraints:
-                _scale_group_down(w, mask, cap, lb)
-            if float(np.max(np.abs(w - prev))) <= tolerance:
-                break
-        total = float(np.sum(w))
-        if total > target_sum + tolerance:
-            lb_total = float(np.sum(lb))
-            if lb_total <= target_sum + tolerance:
-                excess = w - lb
-                ex_sum = float(np.sum(excess))
-                if ex_sum > 0.0:
-                    w = lb + excess * max(0.0, (target_sum - lb_total) / ex_sum)
-            elif total > 0.0:
-                w = w * (target_sum / total)
+        # These passes only decrease positions, so an earlier cap stays satisfied.
+        for mask, cap in constraints:
+            _scale_group_down(w, mask, cap, lb)
+        _scale_group_down(w, np.ones(n, dtype=bool), target_sum, lb)
         return w
 
-    # Feasibility checks for redistributing projection.
-    lb_sum = float(np.sum(lb))
-    ub_sum = float(np.sum(ub))
-    hard_infeasible = lb_sum > target_sum + tolerance or ub_sum < target_sum - tolerance
-    group_lb_infeasible = any(float(np.sum(lb[m])) > cap + tolerance for m, cap in constraints)
-    if hard_infeasible or group_lb_infeasible:
-        if infeasible == "raise":
-            raise InfeasibleError("project_capped_weights: box or group constraints are infeasible")
-        if infeasible == "relax":
-            if lb_sum > target_sum + tolerance and lb_sum > 0.0:
-                lb = lb * (target_sum / lb_sum)
-            if ub_sum < target_sum - tolerance:
-                ub = ub * (target_sum / ub_sum) if ub_sum > 0.0 else np.full(n, target_sum / n)
-            constraints = [(m, max(cap, float(np.sum(lb[m])))) for m, cap in constraints]
-
-    # Check group-partition total cap feasibility (exact when a partition covers all assets).
-    for part_idx, _entry in enumerate(group_caps):
-        part_constraints = _normalize_group_constraints(n, [group_caps[part_idx]])
-        covered = np.zeros(n, dtype=bool)
-        cap_sum = 0.0
-        for mask, cap in part_constraints:
-            covered |= mask
-            cap_sum += min(cap, float(np.sum(ub[mask])))
-        if bool(covered.all()) and cap_sum < target_sum - tolerance:
-            if infeasible == "raise":
-                raise InfeasibleError(
-                    f"project_capped_weights: group_caps[{part_idx}] sum ({cap_sum}) < target_sum ({target_sum})"
-                )
-            if infeasible == "relax" and cap_sum > 0.0:
-                scale = target_sum / cap_sum
-                new_constraints: list[tuple[np.ndarray, float]] = []
-                for mask, cap in constraints:
-                    # Relax only constraints belonging to this infeasible partition.
-                    if any(np.array_equal(mask, pm) for pm, _ in part_constraints):
-                        new_constraints.append((mask, cap * scale))
-                    else:
-                        new_constraints.append((mask, cap))
-                constraints = new_constraints
-
-    w = np.clip(w_in, lb, ub)
     if float(np.sum(w)) <= tolerance:
         headroom = np.maximum(ub - lb, 0.0)
         h_sum = float(np.sum(headroom))
@@ -283,39 +328,36 @@ def project_capped_weights(
                 x[reducible] -= excess * (drop / ex_sum)
 
         total = float(np.sum(x))
-        ok = abs(total - target_sum) <= max(tolerance, 1e-9) and all(
-            float(np.sum(x[m])) <= cap + max(tolerance, 1e-9) for m, cap in active_constraints
+        ok = abs(total - target_sum) <= tolerance and all(
+            float(np.sum(x[m])) <= cap + tolerance for m, cap in active_constraints
         )
         return x, ok
 
     w_out, converged = _project_once(w, constraints)
-    if not converged and infeasible == "raise":
+    if converged:
+        return w_out
+    # Do not perturb proportional allocations when the fast path already
+    # exhausted the available capacity (e.g. one disjoint partition).
+    if not constraints or np.all(np.count_nonzero([m for m, _ in constraints], axis=0) <= 1):
+        best = ub.copy()
+        for mask, cap in constraints:
+            _scale_group_down(best, mask, cap, lb)
+        _scale_group_down(best, np.ones(n, dtype=bool), target_sum, lb)
+    else:
+        best = _max_investment(lb, ub, constraints, target_sum, tolerance)
+    if abs(float(w_out.sum() - best.sum())) <= tolerance:
+        best = w_out
+    total = float(best.sum())
+    if total >= target_sum - tolerance:
+        return best
+    if infeasible == "raise":
         raise InfeasibleError("project_capped_weights: could not satisfy all constraints")
-    if not converged and infeasible == "relax":
-        # Iteratively relax binding group/upper caps so target_sum is achieved.
-        cur_ub = ub.copy()
-        cur_constraints = list(constraints)
-        for _ in range(10):
-            total = float(np.sum(w_out))
-            if abs(total - target_sum) <= max(tolerance, 1e-9):
-                break
-            ratio = target_sum / max(total, 1e-12)
-            cur_constraints = [
-                (m, cap * ratio if float(np.sum(w_out[m])) >= cap - tolerance else cap)
-                for m, cap in cur_constraints
-            ]
-            ub_prev = ub
-            ub = np.where(w_out >= cur_ub - tolerance, cur_ub * ratio, cur_ub)
-            cur_ub = ub
-            w_out, converged = _project_once(w_out, cur_constraints)
-            ub = ub_prev
-            if converged:
-                break
-        if abs(float(np.sum(w_out)) - target_sum) > max(tolerance, 1e-9):
-            cur_sum = float(np.sum(w_out))
-            if cur_sum > 0.0:
-                w_out = w_out * (target_sum / cur_sum)
-    return w_out
+    if infeasible == "cash":
+        return best
+    if total == 0:
+        # All caps are zero. No proportional relaxation is defined.
+        raise InfeasibleError("project_capped_weights: cannot proportionally relax zero capacity")
+    return (best / total) * target_sum
 
 
 __all__ = ["GroupCapSpec", "project_capped_weights"]

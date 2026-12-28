@@ -146,7 +146,7 @@ def rank_buffer_selection(
     if min_score is not None and not np.isfinite(min_score):
         raise ValueError(f"rank_buffer_selection: min_score must be finite, got {min_score!r}")
 
-    if top_k == 0 or scores.empty:
+    if top_k == 0:
         return []
 
     inc_list = list(incumbents)  # type: ignore[call-overload]
@@ -155,6 +155,8 @@ def rank_buffer_selection(
 
     valid_items: list[tuple[object, float]] = []
     for sym, val in scores.items():
+        if pd.isna(val):
+            continue
         fv = float(val)
         if not np.isfinite(fv):
             continue

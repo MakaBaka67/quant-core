@@ -24,4 +24,4 @@ This repository is a stateless quantitative computation library. Add reusable fu
 - `quant-core` is **feature-frozen (Bug-only maintenance mode)** as the shared mathematical base layer.
 - Only bug fixes, numerical/OOM hardening, and compatibility fixes are permitted.
 - Do not add new domain logic, strategy rules, or speculative abstractions.
-- Downstream consumers pin tagged releases (e.g. `v1.1.0`); every change must keep `ruff check`, `ruff format --check`, `mypy`, `scripts/check_docs.py`, `scripts/check_catalog.py`, `scripts/check_api_snapshot.py`, and tests green.
+- Downstream consumers pin tagged releases (e.g. `v2.0.0`); every change must keep `ruff check`, `ruff format --check`, `mypy`, `scripts/check_docs.py`, `scripts/check_catalog.py`, `scripts/check_api_snapshot.py`, and tests green.

@@ -313,7 +313,7 @@
   golden:
   - evaluation.cumulative_nav
   consumers:
-  - short-alpha-admission
+  - investment-platform
   status: adopted
   note: Matches empyrical.cum_returns(returns, starting_value=1.0) exactly (Batch 31).
 - api: quant_core.evaluation.performance.annualized_return
@@ -384,10 +384,9 @@
   golden:
   - evaluation.drawdown_path
   - evaluation.drawdown_summary
-  consumers:
-  - short-alpha-admission
-  status: adopted
-  note: new -- not a direct port, see CHANGELOG Batch 2. Its max_drawdown scalar
+  consumers: []
+  status: migrated
+  note: Originally adopted by SAA, which now computes drawdown locally. New -- not a direct port, see CHANGELOG Batch 2. Its max_drawdown scalar
     matches empyrical.max_drawdown exactly regardless of NAV base (drawdown is
     scale-invariant) (Batch 31).
 - api: quant_core.evaluation.performance.max_drawdown
@@ -675,6 +674,7 @@
   - tests/differential/execution/test_cost_vs_analysis_v2.py
   golden:
   - execution.turnover_cost
+  note: Compare with archived two-sided duty disabled, then add sell-side duty independently.
   consumers: []
   status: migrated
 - api: quant_core.execution.cost.tiered_slippage
@@ -1896,9 +1896,7 @@
   status: migrated
 - api: quant_core.risk.covariance.project_psd
   batch: B17
-  source:
-  - factor-portfolio-engine/src/fpe/packs/strategy_budget_v1/model.py::_nearest_psd
-  - factor-portfolio-engine/src/fpe/packs/stock_target_v1/solver.py::_nearest_psd
+  source: []
   oracle: factor-portfolio-engine
   oracle_tests: []
   golden:
@@ -1906,7 +1904,10 @@
   consumers:
   - factor-portfolio-engine
   status: adopted
-  note: Differentially verified against factor-portfolio-engine's two independent _nearest_psd copies
+  note: Historical sources were factor-portfolio-engine/src/fpe/packs/strategy_budget_v1/model.py
+    and packs/stock_target_v1/solver.py. Both were retired. Current imports live in
+    src/fpe/paper/model.py and src/fpe/live/solver.py. Differentially verified against
+    factor-portfolio-engine's two independent _nearest_psd copies
     (5 random seeds each) before reconnection; that test file was removed once reconnection deleted both
     copies it compared against (there is nothing left to diff -- FPE now calls this function directly).
     The golden anchor (tests/golden/data/risk/project_psd.json) is the permanent regression guard; the
@@ -2323,7 +2324,7 @@
   consumers:
   - investment-platform
   status: migrated
-  note: 'Verified exactly (hand-picked and randomized cases) against _exit_tradable(bar, side="short"). A third
+  note: 'Verified using an equivalent half-cent price tolerance against _exit_tradable(bar, side="short"). A third
     oracle ADR-0005 names, jk2bt, is a public but currently-empty repository (confirmed directly). analysis_v2''s
     price_limit.py takes a percentage, not a limit price, and per ADR-0005 core never infers a limit price
     from a percentage -- not a comparable oracle for this function''s input shape.'
@@ -2339,7 +2340,7 @@
   consumers:
   - investment-platform
   status: migrated
-  note: Verified exactly against _exit_tradable(bar, side="long"). See is_buyable's note for the jk2bt and
+  note: Verified using an equivalent half-cent price tolerance against _exit_tradable(bar, side="long"). See is_buyable's note for the jk2bt and
     analysis_v2 comparability gaps.
 - api: quant_core.market_rules.tradability.tradable_mask
   batch: B18
@@ -3349,8 +3350,9 @@
 - api: quant_core.portfolio.projection.project_capped_weights
   batch: B33
   source: []
-  oracle: none
-  oracle_tests: []
+  oracle: scipy
+  oracle_tests:
+  - tests/differential/portfolio/test_projection_vs_scipy.py
   golden:
   - portfolio.project_capped_weights
   consumers: []

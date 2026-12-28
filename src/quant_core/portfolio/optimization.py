@@ -78,6 +78,14 @@ from quant_core.exceptions import InfeasibleError, NumericalError
 _SOLVER_HINT = "install with: pip install 'quant-core[solver]'"
 
 
+def _solver_scalar(value: object) -> float:
+    """Normalize CVXPY scalar and zero-dimensional array results."""
+    arr = np.asarray(value)
+    if arr.size != 1 or arr.dtype.kind not in "fiu" or not np.isfinite(arr).all():
+        raise NumericalError("solver returned an invalid real scalar")
+    return float(arr.item())
+
+
 def _require_covariance(covariance: np.ndarray) -> np.ndarray:
     return require_symmetric_psd(covariance, name="covariance")
 
@@ -254,7 +262,7 @@ def minimum_variance_weights(
     weights = np.asarray(w.value, dtype=float)
     return OptimizationResult(
         weights=weights,
-        objective_value=float(problem.value),
+        objective_value=_solver_scalar(problem.value),
         converged=problem.status == "optimal",
         iterations=0,
     )
@@ -371,7 +379,7 @@ def mean_variance_weights(
     weights = np.asarray(w.value, dtype=float)
     return OptimizationResult(
         weights=weights,
-        objective_value=float(problem.value),
+        objective_value=_solver_scalar(problem.value),
         converged=problem.status == "optimal",
         iterations=0,
     )
@@ -469,7 +477,7 @@ def maximum_sharpe_weights(
     ):
         raise InfeasibleError(f"maximum_sharpe_weights: solver status {problem.status!r}")
 
-    k_value = float(k.value)
+    k_value = _solver_scalar(k.value)
     if k_value <= 1e-8:
         raise InfeasibleError("maximum_sharpe_weights: solver returned a degenerate k ~= 0")
     weights = np.asarray(y.value, dtype=float) / k_value
@@ -583,7 +591,7 @@ def tracking_error_weights(
     weights = np.asarray(w.value, dtype=float)
     return OptimizationResult(
         weights=weights,
-        objective_value=float(problem.value),
+        objective_value=_solver_scalar(problem.value),
         converged=problem.status == "optimal",
         iterations=0,
     )
