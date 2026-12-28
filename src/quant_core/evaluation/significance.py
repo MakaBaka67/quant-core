@@ -17,6 +17,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
+from quant_core._validate import require_no_inf
 from quant_core.evaluation._stats import normal_cdf, normal_ppf, t_cdf
 
 
@@ -27,6 +28,7 @@ def ic_significance(ic_series: pd.Series) -> tuple[float, float]:
     analysis_v2/core/ic_core.py::ic_significance(return_t_stat=True).
     """
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_significance: ic_series")
     n = len(valid)
     if n <= 1:
         return 0.0, 1.0
@@ -55,6 +57,7 @@ def newey_west_tstat(ic_series: pd.Series, *, maxlags: int | None = None) -> tup
         ``ceil(n ** 0.25)`` (source's own default rule of thumb).
     """
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "newey_west_tstat: ic_series")
     n = len(valid)
     if n < 2:
         return 0.0, 1.0

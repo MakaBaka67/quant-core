@@ -71,21 +71,22 @@ def cross_zscore(
         source call sites.
     """
     require_dataframe(panel, "panel")
-    mean = panel.mean(axis=1)
-    std = panel.std(axis=1, ddof=ddof)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = panel.mean(axis=1)
+        std = panel.std(axis=1, ddof=ddof)
 
-    if zero_variance == "raise":
-        if (std.fillna(0) == 0).any():
-            raise ValueError("cross_zscore: zero cross-sectional variance on some date(s)")
-    elif zero_variance == "zero":
-        zero_mask = std.fillna(0) == 0
-        std_safe = std.replace(0, np.nan)
-        out = panel.subtract(mean, axis=0).div(std_safe, axis=0)
-        out.loc[zero_mask] = 0.0
-        return out
-    # "nan" (default): division by a NaN'd-out zero std naturally yields NaN
-    std = std.replace(0, np.nan)
-    return panel.subtract(mean, axis=0).div(std, axis=0)
+        if zero_variance == "raise":
+            if (std.fillna(0) == 0).any():
+                raise ValueError("cross_zscore: zero cross-sectional variance on some date(s)")
+        elif zero_variance == "zero":
+            zero_mask = std.fillna(0) == 0
+            std_safe = std.replace(0, np.nan)
+            out = panel.subtract(mean, axis=0).div(std_safe, axis=0)
+            out.loc[zero_mask] = 0.0
+            return out
+        # "nan" (default): division by a NaN'd-out zero std naturally yields NaN
+        std = std.replace(0, np.nan)
+        return panel.subtract(mean, axis=0).div(std, axis=0)
 
 
 def winsorize(

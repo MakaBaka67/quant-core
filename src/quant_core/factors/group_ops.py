@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from quant_core._validate import require_series
+from quant_core._validate import require_same_index, require_series
 
 
 def vector_neut(y: pd.Series, x: pd.Series) -> pd.Series:
@@ -29,14 +29,17 @@ def vector_neut(y: pd.Series, x: pd.Series) -> pd.Series:
     """
     require_series(y, "y")
     require_series(x, "x")
-    mask = y.notna() & x.notna()
+    require_same_index(y, x, a_name="y", b_name="x")
+    y_arr = y.to_numpy(dtype=float, copy=False)
+    x_arr = x.to_numpy(dtype=float, copy=False)
+    mask = np.isfinite(y_arr) & np.isfinite(x_arr)
     if mask.sum() < 2:
         return pd.Series(np.nan, index=y.index)
-    xv = x[mask].to_numpy(dtype=float)
-    yv = y[mask].to_numpy(dtype=float)
+    xv = x_arr[mask]
+    yv = y_arr[mask]
     denom = float(np.dot(xv, xv))
     if denom < 1e-12:
-        return y - y.mean()
+        return y - float(np.mean(yv))
     beta = float(np.dot(yv, xv) / denom)
     return y - beta * x
 
@@ -77,4 +80,7 @@ def group_zscore(series: pd.Series, *, group: pd.Series, ddof: int = 1) -> pd.Se
     """
     require_series(series, "series")
     require_series(group, "group")
-    return series.groupby(group).transform(lambda s: (s - s.mean()) / (s.std(ddof=ddof) + 1e-10))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return series.groupby(group).transform(
+            lambda s: (s - s.mean()) / (s.std(ddof=ddof) + 1e-10)
+        )

@@ -57,7 +57,9 @@ def project_psd(matrix: np.ndarray, *, floor: float = 1e-12) -> np.ndarray:
     with no shared source between them or with this module before the
     duplication was noticed.
     """
-    sym = (matrix + matrix.T) / 2
+    arr = np.asarray(matrix, dtype=float)
+    require_finite(arr, name="project_psd: matrix")
+    sym = (arr + arr.T) / 2
     eigvals, eigvecs = np.linalg.eigh(sym)
     eigvals = np.clip(eigvals, floor, None)
     projected = (eigvecs * eigvals) @ eigvecs.T
@@ -337,6 +339,9 @@ def constant_correlation_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, f
     exposed under the unqualified Ledoit-Wolf name.
     """
     n, p = returns.shape
+    if n < 2:
+        raise ValueError(f"constant_correlation_shrinkage: need at least 2 samples, got {n}")
+    require_finite(returns.to_numpy(dtype=float), name="constant_correlation_shrinkage: returns")
     if p <= 1:
         return returns.cov().to_numpy(), 0.0
 
@@ -345,8 +350,10 @@ def constant_correlation_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, f
     var_vector = np.diag(sample_cov)
     if np.max(var_vector) < 1e-12:
         return sample_cov, 0.0
-    std_vector = np.sqrt(var_vector)
-    correlation = sample_cov / np.outer(std_vector, std_vector)
+    std_vector = np.sqrt(np.maximum(var_vector, 0.0))
+    denom = np.outer(std_vector, std_vector)
+    correlation = np.divide(sample_cov, denom, out=np.zeros_like(sample_cov), where=denom > 0)
+    np.fill_diagonal(correlation, 1.0)
 
     avg_corr = (correlation.sum().sum() - p) / (p * (p - 1)) if p > 1 else 0.0
 

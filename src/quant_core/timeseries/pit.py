@@ -65,6 +65,12 @@ def trading_days_since_first_seen(dates: pd.Series, symbols: pd.Series) -> pd.Se
         raise ValueError(
             f"dates and symbols must be the same length, got {len(dates)} and {len(symbols)}"
         )
+    if len(dates) == 0:
+        return pd.Series([], dtype=int, index=dates.index)
+    if dates.isna().any() or symbols.isna().any():
+        raise ValueError(
+            "trading_days_since_first_seen: dates and symbols must not contain missing values"
+        )
 
     all_dates_sorted = sorted(dates.unique())
     date_to_rank = {d: i for i, d in enumerate(all_dates_sorted)}

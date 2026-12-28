@@ -191,14 +191,16 @@ def estimate_capacity(
     if no scenario breaches the threshold. Matches
     market_impact.py::estimate_capacity exactly.
     """
+    aum_list = list(aum_scenarios)
+    sharpe_list = list(sharpe_decay)
     threshold = baseline_sharpe * (1 - max_decay_pct)
-    for i, aum in enumerate(aum_scenarios):
-        if sharpe_decay[i] < threshold:
+    for i, aum in enumerate(aum_list):
+        if sharpe_list[i] < threshold:
             if i == 0:
                 return aum
-            prev_aum = aum_scenarios[i - 1]
-            prev_sharpe = sharpe_decay[i - 1]
-            curr_sharpe = sharpe_decay[i]
+            prev_aum = aum_list[i - 1]
+            prev_sharpe = sharpe_list[i - 1]
+            curr_sharpe = sharpe_list[i]
             ratio = (
                 (threshold - curr_sharpe) / (prev_sharpe - curr_sharpe)
                 if prev_sharpe != curr_sharpe

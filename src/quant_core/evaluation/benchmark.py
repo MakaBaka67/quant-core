@@ -131,6 +131,8 @@ def capture_ratios(
     """
     require_series(strategy_returns, "strategy_returns")
     require_series(benchmark_returns, "benchmark_returns")
+    require_no_inf(strategy_returns.to_numpy(), "capture_ratios: strategy_returns")
+    require_no_inf(benchmark_returns.to_numpy(), "capture_ratios: benchmark_returns")
     common = strategy_returns.dropna().align(benchmark_returns.dropna(), join="inner")
     if len(common[0]) < 2:
         return 0.0, 0.0
@@ -174,7 +176,17 @@ def treynor_ratio(
     if beta <= 0:
         return 0.0
     valid = strategy_returns.dropna()
-    annual_return = float((1.0 + valid).prod() ** (periods_per_year / len(valid)) - 1.0)
+    with np.errstate(over="ignore"):
+        cum = float((1.0 + valid).prod())
+    if cum == 0.0:
+        annual_return = -1.0
+    elif cum < 0.0:
+        return float("nan")
+    elif not np.isfinite(cum):
+        annual_return = float("inf")
+    else:
+        exp = periods_per_year / len(valid)
+        annual_return = float("inf") if np.log(cum) * exp >= 709.0 else float(cum**exp - 1.0)
     return (annual_return - risk_free) / beta
 
 
@@ -315,6 +327,7 @@ def tail_ratio(
     (< 20). Matches risk_volatility.py::calculate_tail_ratio.
     """
     require_series(returns, "returns")
+    require_no_inf(returns.to_numpy(), "tail_ratio: returns")
     valid = returns.dropna()
     if len(valid) < 20:
         return 1.0
@@ -337,10 +350,12 @@ def downside_deviation(
     threshold. Matches risk_volatility.py::calculate_downside_deviation.
     """
     require_series(returns, "returns")
+    require_no_inf(returns.to_numpy(), "downside_deviation: returns")
+    require_positive(periods_per_year, "downside_deviation: periods_per_year")
     valid = returns.dropna()
     if len(valid) < 2:
         return 0.0
     downside = valid[valid < threshold]
-    if len(downside) == 0:
+    if len(downside) < 2:
         return 0.0
     return float(downside.std() * np.sqrt(periods_per_year))

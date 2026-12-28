@@ -55,9 +55,9 @@ def hold_signal(
     held = np.zeros(len(entries), dtype=bool)
     # .where(), not .fillna(): see quant_core.indicators.ts_ops.bars_since
     # for why (avoids a pandas FutureWarning with identical output values).
-    entries_arr = entries.where(entries.notna(), False).to_numpy(dtype=bool)
+    entries_arr = entries.to_numpy(dtype=object, na_value=False).astype(bool)
     exits_arr = (
-        exits.where(exits.notna(), False).to_numpy(dtype=bool) if exits is not None else None
+        exits.to_numpy(dtype=object, na_value=False).astype(bool) if exits is not None else None
     )
 
     is_held = False

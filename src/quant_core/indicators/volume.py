@@ -15,6 +15,8 @@ def obv(close: Panel, volume: Panel) -> Panel:
     require_aligned(close, volume, names=("close", "volume"))
     if reduce_any(volume < 0):
         raise ValueError("obv: volume contains negative values")
+    if len(close) == 0:
+        return full_like(close, np.nan)
     direction = np.sign(close.diff())
     # direction's row 0 is always NaN (diff of the first bar is undefined);
     # override it to 0 so OBV still starts accumulating from day 1, but only

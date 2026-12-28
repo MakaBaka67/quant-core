@@ -180,6 +180,15 @@ def ts_any(condition: Panel, *, window: int, min_periods: int = 1) -> Panel:
     return _ts_all_any(condition, window=window, min_periods=min_periods, require_all=False)
 
 
+def _to_bool_panel(condition: Panel) -> Panel:
+    """Convert Series/DataFrame to strict bool with NaN/pd.NA treated as False."""
+    if isinstance(condition, pd.DataFrame):
+        arr = condition.to_numpy(dtype=object, na_value=False).astype(bool)
+        return pd.DataFrame(arr, index=condition.index, columns=condition.columns)
+    arr = condition.to_numpy(dtype=object, na_value=False).astype(bool)
+    return pd.Series(arr, index=condition.index, name=condition.name)
+
+
 def bars_since(condition: Panel) -> Panel:
     """Number of bars since ``condition`` was last True (0 if True right
     now). NaN in ``condition`` is treated as False (not "unknown" --
@@ -193,12 +202,10 @@ def bars_since(condition: Panel) -> Panel:
     a fixed threshold behave the same way.
     """
     require_series_or_dataframe(condition, "condition")
-    # .where(), not .fillna(): an object-dtype boolean-with-NaN column
-    # downcast through .fillna(False).astype(bool) triggers pandas'
-    # "Downcasting object dtype arrays on .fillna" FutureWarning (fillna
-    # itself performs the deprecated implicit downcast); .where() reaches
-    # the identical values through a code path that was never affected.
-    cond_bool = condition.where(condition.notna(), False).astype(bool)
+    # Convert via to_numpy(dtype=object, na_value=False).astype(bool) so both
+    # all-NaN float panels (avoiding pandas fillna FutureWarning) and nullable
+    # extension dtypes containing pd.NA ("boolean"/"Int64") work cleanly.
+    cond_bool = _to_bool_panel(condition)
     idx = row_positions_like(condition).astype(float)
     true_idx = idx.where(cond_bool, other=np.nan)
     last_true = true_idx.ffill()
@@ -214,7 +221,7 @@ def bars_since_count(condition: Panel) -> Panel:
     # seen so far; at each False bar the cumsum-at-that-bar is forward
     # filled as the running "baseline" to subtract back off, so the
     # difference is exactly the length of the run since the last False.
-    truth = condition.where(condition.notna(), False).astype(bool)
+    truth = _to_bool_panel(condition)
     cumsum = truth.cumsum()
     baseline = cumsum.where(~truth, other=np.nan).ffill().fillna(0)
     return cumsum - baseline

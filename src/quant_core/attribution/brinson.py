@@ -17,6 +17,7 @@ from __future__ import annotations
 import numpy as np
 
 from quant_core._results import BrinsonAttributionResult
+from quant_core._validate import require_no_inf
 
 
 def brinson_attribution(
@@ -58,6 +59,10 @@ def brinson_attribution(
         raise ValueError(
             f"inputs must be non-empty 2D (n_periods, n_groups) arrays, got shape {pw.shape}"
         )
+    require_no_inf(pw, "brinson_attribution: portfolio_weights")
+    require_no_inf(bw, "brinson_attribution: benchmark_weights")
+    require_no_inf(pr, "brinson_attribution: portfolio_returns")
+    require_no_inf(br, "brinson_attribution: benchmark_returns")
 
     active = pw - bw
     active_return = pr - br

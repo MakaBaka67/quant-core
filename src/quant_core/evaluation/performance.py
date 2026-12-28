@@ -46,7 +46,8 @@ def log_returns(prices: pd.Series, *, periods: int = 1) -> pd.Series:
     require_no_inf(prices.to_numpy(), "log_returns: prices")
     require_positive_integer(periods, "log_returns: periods")
     shifted = prices.shift(periods).replace(0, np.nan)
-    return np.log(prices / shifted)
+    ratio = prices / shifted
+    return np.log(ratio.where(ratio > 0))
 
 
 def cumulative_nav(returns: pd.Series, *, initial: float = 1.0) -> pd.Series:
@@ -103,8 +104,18 @@ def annualized_return(returns: pd.Series, *, periods_per_year: float, method: st
         return float(valid.mean() * periods_per_year)
     if method == "geometric":
         n = len(valid)
-        cum = float((1.0 + valid).prod())
-        return float(cum ** (periods_per_year / n) - 1.0)
+        with np.errstate(over="ignore"):
+            cum = float((1.0 + valid).prod())
+        if cum == 0.0:
+            return -1.0
+        if cum < 0.0:
+            return float("nan")
+        if not np.isfinite(cum):
+            return float("inf")
+        exp = periods_per_year / n
+        if np.log(cum) * exp >= 709.0:
+            return float("inf")
+        return float(cum**exp - 1.0)
     raise ValueError(
         f"annualized_return: unknown method {method!r}, expected 'arithmetic' or 'geometric'"
     )
@@ -218,21 +229,22 @@ def drawdown_series(nav: pd.Series) -> DrawdownResult:
         a return series.
     """
     require_series(nav, "nav")
+    require_no_inf(nav.to_numpy(), "drawdown_series: nav")
     running_max = nav.cummax()
     dd = (nav - running_max) / running_max.replace(0, np.nan)
-    if dd.dropna().empty:
+    dd_arr = dd.to_numpy(dtype=float, copy=False)
+    if not np.isfinite(dd_arr).any():
         return DrawdownResult(series=dd, max_drawdown=0.0, trough_index=None, recovery_periods=None)
-    trough_idx = dd.idxmin()
-    mdd = float(dd.loc[trough_idx])
+    trough_pos = int(np.nanargmin(dd_arr))
+    trough_idx = nav.index[trough_pos]
+    mdd = float(dd_arr[trough_pos])
 
-    peak_before_trough = running_max.loc[trough_idx]
-    after_trough = nav.loc[trough_idx:]
-    recovered = after_trough[after_trough >= peak_before_trough]
+    peak_before_trough = float(running_max.iloc[trough_pos])
+    after_trough_arr = nav.to_numpy(dtype=float, copy=False)[trough_pos:]
+    recovered_rel = np.flatnonzero(after_trough_arr >= peak_before_trough)
     recovery_periods: int | None = None
-    if len(recovered) >= 1:
-        trough_pos = nav.index.get_loc(trough_idx)
-        recovery_pos = nav.index.get_loc(recovered.index[0])
-        recovery_periods = int(recovery_pos - trough_pos)
+    if len(recovered_rel) >= 1:
+        recovery_periods = int(recovered_rel[0])
 
     return DrawdownResult(
         series=dd, max_drawdown=mdd, trough_index=trough_idx, recovery_periods=recovery_periods

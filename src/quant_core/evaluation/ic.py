@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core._results import ICSummary
-from quant_core._validate import require_dataframe
+from quant_core._validate import require_dataframe, require_no_inf
 
 
 def _fast_row_rank(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
@@ -142,12 +142,14 @@ def cross_sectional_ic(
 def ic_mean(ic_series: pd.Series) -> float:
     """Mean of the non-NaN IC values."""
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_mean: ic_series")
     return float(valid.mean()) if len(valid) > 0 else 0.0
 
 
 def ic_std(ic_series: pd.Series, *, ddof: int = 1) -> float:
     """Standard deviation of the non-NaN IC values."""
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_std: ic_series")
     return float(valid.std(ddof=ddof)) if len(valid) > 0 else 0.0
 
 
@@ -158,6 +160,7 @@ def ic_ir(ic_series: pd.Series) -> float:
     is nonzero but std is ~0 (a perfectly consistent nonzero IC).
     """
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_ir: ic_series")
     if len(valid) == 0:
         return 0.0
     m = float(valid.mean())
@@ -170,6 +173,7 @@ def ic_ir(ic_series: pd.Series) -> float:
 def ic_positive_ratio(ic_series: pd.Series) -> float:
     """Fraction of non-NaN IC values that are strictly positive."""
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_positive_ratio: ic_series")
     return float((valid > 0).mean()) if len(valid) > 0 else 0.0
 
 
@@ -180,12 +184,20 @@ def ic_decay(ic_series: pd.Series, *, max_lag: int = 5) -> float:
     fewer than 11 valid observations are available.
     """
     valid = ic_series.dropna()
+    require_no_inf(valid.to_numpy(), "ic_decay: ic_series")
     if len(valid) <= 10:
         return 0.0
     lags = []
-    for lag in range(1, min(max_lag, len(valid) // 2)):
-        c = valid.corr(valid.shift(lag))
-        lags.append(0.0 if np.isnan(c) else c)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for lag in range(1, min(max_lag, len(valid) // 2)):
+            shifted = valid.shift(lag)
+            pair = valid.iloc[lag:]
+            pair_s = shifted.iloc[lag:]
+            if float(pair.std()) < 1e-15 or float(pair_s.std()) < 1e-15:
+                lags.append(0.0)
+                continue
+            c = valid.corr(shifted)
+            lags.append(0.0 if np.isnan(c) else c)
     return float(np.mean(lags)) if lags else 0.0
 
 

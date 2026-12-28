@@ -71,7 +71,8 @@ def sar(
     result[0] = lo[0]
 
     for i in range(1, n_rows):
-        result[i] = result[i - 1] + af * (ep - result[i - 1])
+        with np.errstate(invalid="ignore", over="ignore"):
+            result[i] = result[i - 1] + af * (ep - result[i - 1])
         sar_raw = result[i].copy()
 
         long_mask = trend == 1

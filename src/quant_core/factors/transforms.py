@@ -25,6 +25,8 @@ this repo's consumers currently calls it on a panel.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -37,14 +39,22 @@ def ts_skewness(series: Panel, *, window: int) -> Panel:
     """Rolling skewness. min_periods defaults to max(2, window // 2)
     (matches the source, looser than a strict full-window requirement)."""
     require_series_or_dataframe(series, "series")
-    return series.rolling(window, min_periods=max(2, window // 2)).skew()
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="All-NaN slice encountered", category=RuntimeWarning
+        )
+        return series.rolling(window, min_periods=max(2, window // 2)).skew()
 
 
 def ts_kurtosis(series: Panel, *, window: int) -> Panel:
     """Rolling excess kurtosis. min_periods defaults to
     max(4, window // 2) (matches the source)."""
     require_series_or_dataframe(series, "series")
-    return series.rolling(window, min_periods=max(4, window // 2)).kurt()
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="All-NaN slice encountered", category=RuntimeWarning
+        )
+        return series.rolling(window, min_periods=max(4, window // 2)).kurt()
 
 
 def ts_ir(series: Panel, *, window: int) -> Panel:
@@ -143,8 +153,9 @@ def pasteurize(series: Panel, *, lower_q: float = 0.01, upper_q: float = 0.99) -
     docstring for how this differs from the cross-sectional
     ``winsorize``."""
     require_series_or_dataframe(series, "series")
-    lo = series.quantile(lower_q)
-    hi = series.quantile(upper_q)
+    with np.errstate(invalid="ignore"):
+        lo = series.quantile(lower_q)
+        hi = series.quantile(upper_q)
     # DataFrame.clip requires an explicit axis to align Series-valued
     # bounds against columns; Series.clip has no axis=1 (only axis=0/None).
     axis = 1 if isinstance(series, pd.DataFrame) else None
@@ -184,6 +195,8 @@ def days_from_last_change(series: Panel) -> Panel:
     a panel without any extra work.
     """
     require_series_or_dataframe(series, "series")
+    if len(series) == 0:
+        return full_like(series, np.nan)
     changed = series != series.shift(1)
     position = row_positions_like(series).astype(float)
     reset_position = position.where(changed)
@@ -241,6 +254,8 @@ def humpdecay(series: Panel, *, hump: float = 0.01) -> Panel:
     panel).
     """
     require_series_or_dataframe(series, "series")
+    if len(series) == 0:
+        return full_like(series, np.nan)
     diff = series.diff().fillna(0.0).clip(-hump, hump)
     return diff.cumsum() + series.iloc[0]
 

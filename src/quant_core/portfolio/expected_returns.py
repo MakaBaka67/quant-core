@@ -25,8 +25,10 @@ def historical_mean_return(returns: np.ndarray, *, periods_per_year: float) -> n
     in nine call sites, and A-share/weekly/monthly conventions differ).
     """
     r = np.asarray(returns, dtype=float)
-    if r.ndim != 2:
-        raise ValueError(f"historical_mean_return: returns must be 2D, got shape {r.shape}")
+    if r.ndim != 2 or r.shape[0] == 0:
+        raise ValueError(
+            f"historical_mean_return: returns must be a non-empty 2D array, got shape {r.shape}"
+        )
     require_finite(r, name="historical_mean_return: returns")
     require_positive(periods_per_year, name="historical_mean_return: periods_per_year")
     return np.mean(r, axis=0) * periods_per_year

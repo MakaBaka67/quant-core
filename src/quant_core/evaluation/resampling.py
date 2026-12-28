@@ -22,6 +22,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from quant_core._validate import require_no_inf, require_positive_integer
 from quant_core.evaluation._stats import t_cdf
 
 
@@ -44,7 +45,10 @@ def block_bootstrap_mean(
     rng : numpy.random.Generator
         No default -- see docs/api-design.md section 6.
     """
+    require_positive_integer(block_size, "block_bootstrap_mean: block_size")
+    require_positive_integer(n_bootstrap, "block_bootstrap_mean: n_bootstrap")
     values = np.asarray(values, dtype=float)
+    require_no_inf(values, "block_bootstrap_mean: values")
     n = len(values)
     if n == 0:
         return np.array([])
@@ -82,7 +86,10 @@ def block_bootstrap_ic_test(
     """
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"block_bootstrap_ic_test: alpha must be in (0, 1), got {alpha}")
+    require_positive_integer(block_size, "block_bootstrap_ic_test: block_size")
+    require_positive_integer(n_bootstrap, "block_bootstrap_ic_test: n_bootstrap")
     clean = ic_series.dropna()
+    require_no_inf(clean.to_numpy(), "block_bootstrap_ic_test: ic_series")
     n = len(clean)
     if n < 10:
         return {
@@ -146,7 +153,9 @@ def permutation_test_mean(
     permuting (matching this package's other resampling functions'
     treatment of missing data).
     """
+    require_positive_integer(n_permutations, "permutation_test_mean: n_permutations")
     valid = np.asarray(values, dtype=float)
+    require_no_inf(valid, "permutation_test_mean: values")
     valid = valid[~np.isnan(valid)]
     n = valid.size
     if n == 0:

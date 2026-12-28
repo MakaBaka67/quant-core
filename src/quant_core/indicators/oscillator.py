@@ -97,9 +97,10 @@ def _rolling_mean_abs_deviation(series: Panel, *, window: int) -> Panel:
             windows = np.lib.stride_tricks.sliding_window_view(
                 grid[s0 : s1 + window - 1], window, axis=0
             )
-            window_mean = windows.mean(axis=-1, keepdims=True)
-            mad = np.abs(windows - window_mean).mean(axis=-1)
-            full_valid = ~np.isnan(windows).any(axis=-1)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                window_mean = windows.mean(axis=-1, keepdims=True)
+                mad = np.abs(windows - window_mean).mean(axis=-1)
+            full_valid = np.isfinite(windows).all(axis=-1)
             result[window - 1 + s0 : window - 1 + s1, :] = np.where(full_valid, mad, np.nan)
 
     return wrap_like(result[:, 0] if is_series else result, series)
