@@ -59,6 +59,9 @@ def project_psd(matrix: np.ndarray, *, floor: float = 1e-12) -> np.ndarray:
     """
     arr = np.asarray(matrix, dtype=float)
     require_finite(arr, name="project_psd: matrix")
+    require_finite(floor, name="project_psd: floor")
+    if floor < 0:
+        raise ValueError(f"project_psd: floor must be non-negative, got {floor}")
     sym = (arr + arr.T) / 2
     eigvals, eigvecs = np.linalg.eigh(sym)
     eigvals = np.clip(eigvals, floor, None)
@@ -243,6 +246,7 @@ def effective_sample_size(n: int, *, halflife: float) -> int:
     "truer" than the real EWMA estimate, systematically underestimating
     the bias and under-correcting.
     """
+    require_positive_integer(n, "effective_sample_size: n")
     w = _ewma_weights(n, halflife)
     return max(round(1.0 / np.sum(w**2)), 2)
 
@@ -307,22 +311,38 @@ def ledoit_wolf_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, float]:
         raise ValueError("ledoit_wolf_shrinkage: returns must contain only finite values")
 
     centered = values - values.mean(axis=0)
-    empirical_covariance = centered.T @ centered / n_samples
+    scale = float(np.max(np.abs(centered)))
+    extreme_scale = scale > 1e70 or (0.0 < scale < 1e-70)
+    work = centered / scale if extreme_scale else centered
+
+    empirical_cov_work = work.T @ work / n_samples
     if n_features == 1:
+        if extreme_scale:
+            with np.errstate(over="ignore", invalid="ignore"):
+                empirical_covariance = empirical_cov_work * scale * scale
+        else:
+            empirical_covariance = empirical_cov_work
         return empirical_covariance, 0.0
 
-    squared = centered**2
+    squared = work**2
     empirical_trace = squared.sum(axis=0) / n_samples
-    mu = float(empirical_trace.sum() / n_features)
+    mu_work = float(empirical_trace.sum() / n_features)
     beta_sum = float(np.sum(squared.T @ squared))
-    delta_sum = float(np.sum((centered.T @ centered) ** 2) / n_samples**2)
+    delta_sum = float(np.sum((work.T @ work) ** 2) / n_samples**2)
     beta = (beta_sum / n_samples - delta_sum) / (n_features * n_samples)
-    delta = (delta_sum - 2.0 * mu * empirical_trace.sum() + n_features * mu**2) / n_features
+    delta = (
+        delta_sum - 2.0 * mu_work * empirical_trace.sum() + n_features * mu_work**2
+    ) / n_features
     beta = min(beta, delta)
     shrinkage = 0.0 if delta <= 0 or beta <= 0 else float(beta / delta)
 
-    shrunk = (1.0 - shrinkage) * empirical_covariance
-    shrunk.flat[:: n_features + 1] += shrinkage * mu
+    shrunk_work = (1.0 - shrinkage) * empirical_cov_work
+    shrunk_work.flat[:: n_features + 1] += shrinkage * mu_work
+    if extreme_scale:
+        with np.errstate(over="ignore", invalid="ignore"):
+            shrunk = shrunk_work * scale * scale
+    else:
+        shrunk = shrunk_work
     return shrunk, shrinkage
 
 
@@ -360,12 +380,25 @@ def constant_correlation_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, f
     target = np.outer(std_vector, std_vector) * avg_corr
     np.fill_diagonal(target, var_vector)
 
-    returns_centered = returns.to_numpy() - returns.to_numpy().mean(axis=0)
+    returns_arr = returns.to_numpy(dtype=float)
+    returns_centered = returns_arr - returns_arr.mean(axis=0)
+    scale = float(np.max(np.abs(returns_centered)))
+    extreme_scale = scale > 1e70 or (0.0 < scale < 1e-70)
+    if extreme_scale:
+        work_centered = returns_centered / scale
+        work_cov = (sample_cov / scale) / scale
+        work_target = (target / scale) / scale
+        work_var = (var_vector / scale) / scale
+    else:
+        work_centered = returns_centered
+        work_cov = sample_cov
+        work_target = target
+        work_var = var_vector
 
     pi_sum = 0.0
     for i in range(p):
         for j in range(p):
-            diff = returns_centered[:, i] * returns_centered[:, j] - sample_cov[i, j]
+            diff = work_centered[:, i] * work_centered[:, j] - work_cov[i, j]
             var_cov = (diff**2).mean()
             pi_sum += var_cov * n / ((n - 1) ** 3)
 
@@ -374,12 +407,12 @@ def constant_correlation_shrinkage(returns: pd.DataFrame) -> tuple[np.ndarray, f
         for j in range(p):
             if i == j:
                 continue
-            diff_i = returns_centered[:, i] ** 2 - var_vector[i]
-            diff_j = returns_centered[:, j] ** 2 - var_vector[j]
+            diff_i = work_centered[:, i] ** 2 - work_var[i]
+            diff_j = work_centered[:, j] ** 2 - work_var[j]
             var_target = (diff_i * diff_j).mean()
             rho_sum += var_target
 
-    gamma_sum = ((sample_cov - target) ** 2).sum()
+    gamma_sum = ((work_cov - work_target) ** 2).sum()
 
     if gamma_sum == 0:
         shrinkage = 1.0

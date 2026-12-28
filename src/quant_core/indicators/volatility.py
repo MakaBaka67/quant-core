@@ -11,7 +11,7 @@ import numpy as np
 
 from quant_core._panel import elementwise_max, reduce_any
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned
+from quant_core._validate import require_aligned, require_positive_integer
 
 
 def true_range(high: Panel, low: Panel, close: Panel) -> Panel:
@@ -70,6 +70,7 @@ def parkinson_volatility(
         None for the unannualized per-period estimate.
     """
     require_aligned(high, low, names=("high", "low"))
+    require_positive_integer(window, "parkinson_volatility: window")
     if reduce_any(high < low):
         raise ValueError("parkinson_volatility: high < low detected, invalid OHLC data")
     hl_ratio = (high / low.replace(0, np.nan)).clip(lower=1e-10)
@@ -91,6 +92,7 @@ def garman_klass_volatility(
 ) -> Panel:
     """Garman-Klass OHLC volatility estimator."""
     require_aligned(open_, high, low, close, names=("open_", "high", "low", "close"))
+    require_positive_integer(window, "garman_klass_volatility: window")
     if reduce_any(high < low):
         raise ValueError("garman_klass_volatility: high < low detected, invalid OHLC data")
     hl_ratio = (high / low.replace(0, np.nan)).clip(lower=1e-10)
@@ -116,6 +118,7 @@ def rogers_satchell_volatility(
 ) -> Panel:
     """Rogers-Satchell drift-independent volatility estimator."""
     require_aligned(open_, high, low, close, names=("open_", "high", "low", "close"))
+    require_positive_integer(window, "rogers_satchell_volatility: window")
     if reduce_any(high < low):
         raise ValueError("rogers_satchell_volatility: high < low detected, invalid OHLC data")
     safe = 1e-12

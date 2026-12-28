@@ -7,7 +7,7 @@ import pandas as pd
 
 from quant_core._panel import full_like, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned
+from quant_core._validate import require_aligned, require_finite, require_positive_integer
 from quant_core.indicators.moving import ma
 from quant_core.indicators.volatility import atr
 
@@ -20,6 +20,7 @@ def bias(close: Panel, *, window: int) -> Panel:
 
 def roc(close: Panel, *, window: int = 12) -> Panel:
     """Rate of change, percent."""
+    require_positive_integer(window, "roc: window")
     shifted = close.shift(window)
     with np.errstate(divide="ignore", invalid="ignore"):
         value = np.where(
@@ -32,6 +33,7 @@ def roc(close: Panel, *, window: int = 12) -> Panel:
 
 def momentum(close: Panel, *, window: int = 10) -> Panel:
     """Price momentum: close - close.shift(window)."""
+    require_positive_integer(window, "momentum: window")
     return close - close.shift(window)
 
 
@@ -45,6 +47,14 @@ def sar(
 ) -> Panel:
     """Parabolic SAR. NaN entries are forward-filled before the recursion."""
     require_aligned(high, low, names=("high", "low"))
+    require_finite(af_start, name="sar: af_start")
+    require_finite(af_increment, name="sar: af_increment")
+    require_finite(af_max, name="sar: af_max")
+    if af_start <= 0 or af_increment < 0 or af_max <= 0:
+        raise ValueError(
+            f"sar: require af_start > 0, af_increment >= 0, af_max > 0; "
+            f"got ({af_start}, {af_increment}, {af_max})"
+        )
     if len(high) == 0:
         return full_like(high, np.nan)
 
@@ -111,6 +121,7 @@ def sar(
 def adx(high: Panel, low: Panel, close: Panel, *, window: int = 14) -> tuple[Panel, Panel, Panel]:
     """Average Directional Index. Returns (ADX, +DI, -DI)."""
     require_aligned(high, low, close, names=("high", "low", "close"))
+    require_positive_integer(window, "adx: window")
     up_move = high - high.shift(1)
     down_move = low.shift(1) - low
 
@@ -149,6 +160,8 @@ def dmi(high: Panel, low: Panel, close: Panel, *, window: int = 14) -> tuple[Pan
 def ma_multi_align(close: Panel, *, windows: tuple[int, ...] = (5, 10, 20, 60)) -> Panel:
     """Multi-MA alignment score: product of (ma_short > ma_long) across
     consecutive window pairs. 1.0 = fully bullish-aligned."""
+    if len(windows) == 0:
+        raise ValueError("ma_multi_align: windows must not be empty")
     mas = {w: ma(close, window=w) for w in windows}
     align = full_like(close, 1.0)
     for i in range(len(windows) - 1):

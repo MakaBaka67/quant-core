@@ -32,7 +32,13 @@ import pandas as pd
 
 from quant_core._panel import full_like, row_positions_like, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_series, require_series_or_dataframe
+from quant_core._validate import (
+    require_finite,
+    require_non_negative_integer,
+    require_positive_integer,
+    require_series,
+    require_series_or_dataframe,
+)
 
 
 def ts_skewness(series: Panel, *, window: int) -> Panel:
@@ -62,6 +68,7 @@ def ts_ir(series: Panel, *, window: int) -> Panel:
     against itself over the window. The +1e-10 denominator floor (rather
     than NaN-on-zero-variance) is the source's own choice, kept as-is."""
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "ts_ir: window")
     m = series.rolling(window).mean()
     s = series.rolling(window).std()
     return m / (s + 1e-10)
@@ -79,6 +86,9 @@ def ts_backfill(series: Panel, *, window: int) -> Panel:
     single vectorized, column-independent pandas call.
     """
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "ts_backfill: window")
+    if window == 1:
+        return series.copy()
     return series.ffill(limit=window - 1)
 
 
@@ -87,14 +97,18 @@ def _fit_ols_1d(y: np.ndarray, x: np.ndarray, rettype: int) -> float:
     if mask.sum() < 2:
         return np.nan
     xv, yv = x[mask], y[mask]
-    if np.std(xv) < 1e-12 or np.std(yv) < 1e-12:
+    mx = float(xv.mean())
+    my = float(yv.mean())
+    dx = xv - mx
+    dy = yv - my
+    if float(np.std(dx)) < 1e-12 or float(np.std(dy)) < 1e-12:
         return np.nan
-    try:
-        slope, intercept = np.polyfit(xv, yv, 1)
-    except np.linalg.LinAlgError:
+    denom = float(np.dot(dx, dx))
+    if denom <= 0.0 or not np.isfinite(denom):
         return np.nan
-    y_hat = slope * xv + intercept
-    resid = yv - y_hat
+    slope = float(np.dot(dx, dy) / denom)
+    intercept = my - slope * mx
+    resid = dy - slope * dx
     if rettype == 0:
         return float(resid[-1])
     if rettype == 1:
@@ -123,6 +137,8 @@ def ts_regression(
     """
     require_series(y, "y")
     require_series(x, "x")
+    require_positive_integer(window, "ts_regression: window")
+    require_non_negative_integer(lag, "ts_regression: lag")
     if lag:
         x = x.shift(lag)
     y_vals = y.to_numpy(dtype=float)
@@ -153,6 +169,12 @@ def pasteurize(series: Panel, *, lower_q: float = 0.01, upper_q: float = 0.99) -
     docstring for how this differs from the cross-sectional
     ``winsorize``."""
     require_series_or_dataframe(series, "series")
+    require_finite(lower_q, name="pasteurize: lower_q")
+    require_finite(upper_q, name="pasteurize: upper_q")
+    if not (0.0 <= lower_q <= upper_q <= 1.0):
+        raise ValueError(
+            f"pasteurize: require 0 <= lower_q <= upper_q <= 1, got ({lower_q}, {upper_q})"
+        )
     with np.errstate(invalid="ignore"):
         lo = series.quantile(lower_q)
         hi = series.quantile(upper_q)
@@ -177,6 +199,7 @@ def bucket(series: Panel, *, n_buckets: int = 5) -> Panel:
     questions.
     """
     require_series_or_dataframe(series, "series")
+    require_positive_integer(n_buckets, "bucket: n_buckets")
     ranked = series.rank(method="first")
     return (ranked * n_buckets / (len(series) + 1)).astype(int).clip(0, n_buckets - 1)
 
@@ -217,6 +240,7 @@ def last_diff_value(series: Panel, *, window: int) -> Panel:
     the Python callback had, since ``np.isfinite(nan)`` is already False.
     """
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "last_diff_value: window")
     if window < 2:
         return full_like(series, np.nan)
 
@@ -256,6 +280,9 @@ def humpdecay(series: Panel, *, hump: float = 0.01) -> Panel:
     require_series_or_dataframe(series, "series")
     if len(series) == 0:
         return full_like(series, np.nan)
+    require_finite(hump, name="humpdecay: hump")
+    if hump < 0:
+        raise ValueError(f"humpdecay: hump must be non-negative, got {hump}")
     diff = series.diff().fillna(0.0).clip(-hump, hump)
     return diff.cumsum() + series.iloc[0]
 

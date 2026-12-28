@@ -75,7 +75,7 @@ def cumulative_nav(returns: pd.Series, *, initial: float = 1.0) -> pd.Series:
             out[i] = np.nan
             continue
         started = True
-        acc *= 1.0 + r
+        acc *= 1.0 + float(r)
         out[i] = acc
     return pd.Series(out, index=returns.index, dtype=float)
 
@@ -135,6 +135,10 @@ def annualized_volatility(returns: pd.Series, *, periods_per_year: float, ddof: 
     valid = returns.dropna()
     require_no_inf(valid.to_numpy(), "annualized_volatility: returns")
     require_positive(periods_per_year, "annualized_volatility: periods_per_year")
+    if isinstance(ddof, bool) or not isinstance(ddof, (int, np.integer)) or ddof < 0:
+        raise ValueError(
+            f"annualized_volatility: ddof must be a non-negative integer, got {ddof!r}"
+        )
     if len(valid) < 2:
         return 0.0
     return float(valid.std(ddof=ddof) * np.sqrt(periods_per_year))
@@ -273,9 +277,11 @@ def max_drawdown(returns: pd.Series, *, method: str = "geometric") -> float:
         peak = cum.cummax().clip(lower=0.0)
         return float((cum - peak).min())
     if method == "geometric":
-        nav = (1.0 + valid).cumprod()
-        peak = nav.cummax().clip(lower=1.0)
-        return float((nav / peak - 1.0).min())
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            nav = (1.0 + valid).cumprod()
+            peak = nav.cummax().clip(lower=1.0)
+            dd = nav / peak - 1.0
+        return float(dd.min())
     raise ValueError(
         f"max_drawdown: unknown method {method!r}, expected 'geometric' or 'arithmetic'"
     )

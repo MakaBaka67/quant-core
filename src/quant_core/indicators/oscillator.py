@@ -6,7 +6,11 @@ import numpy as np
 
 from quant_core._panel import full_like, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned, require_series_or_dataframe
+from quant_core._validate import (
+    require_aligned,
+    require_positive_integer,
+    require_series_or_dataframe,
+)
 from quant_core.indicators.moving import ema
 
 
@@ -15,6 +19,9 @@ def macd(
 ) -> tuple[Panel, Panel, Panel]:
     """MACD. Returns (dif, dea, histogram) where histogram = (dif - dea) * 2."""
     require_series_or_dataframe(close)
+    require_positive_integer(fast, "macd: fast")
+    require_positive_integer(slow, "macd: slow")
+    require_positive_integer(signal, "macd: signal")
     if len(close) < slow:
         nan_panel = full_like(close, np.nan)
         return nan_panel, nan_panel, nan_panel
@@ -32,6 +39,7 @@ def rsi(close: Panel, *, window: int = 14) -> Panel:
     gain == loss == 0 (flat) -> NaN; gain > 0, loss == 0 -> 100.
     """
     require_series_or_dataframe(close)
+    require_positive_integer(window, "rsi: window")
     delta = close.diff()
     gain = delta.clip(lower=0).rolling(window=window).mean()
     loss = (-delta.clip(upper=0)).rolling(window=window).mean()
@@ -55,6 +63,9 @@ def kdj(
 ) -> tuple[Panel, Panel, Panel]:
     """Stochastic KDJ. Returns (K, D, J)."""
     require_aligned(high, low, close, names=("high", "low", "close"))
+    require_positive_integer(n, "kdj: n")
+    require_positive_integer(m1, "kdj: m1")
+    require_positive_integer(m2, "kdj: m2")
     low_n = low.rolling(window=n).min()
     high_n = high.rolling(window=n).max()
     denom = high_n - low_n
@@ -68,6 +79,7 @@ def kdj(
 def wr(high: Panel, low: Panel, close: Panel, *, window: int = 14) -> Panel:
     """Williams %R in [-100, 0]."""
     require_aligned(high, low, close, names=("high", "low", "close"))
+    require_positive_integer(window, "wr: window")
     high_n = high.rolling(window=window).max()
     low_n = low.rolling(window=window).min()
     denom = high_n - low_n
@@ -109,6 +121,7 @@ def _rolling_mean_abs_deviation(series: Panel, *, window: int) -> Panel:
 def cci(high: Panel, low: Panel, close: Panel, *, window: int = 14) -> Panel:
     """Commodity Channel Index."""
     require_aligned(high, low, close, names=("high", "low", "close"))
+    require_positive_integer(window, "cci: window")
     tp = (high + low + close) / 3
     ma_tp = tp.rolling(window=window).mean()
     md = _rolling_mean_abs_deviation(tp, window=window)

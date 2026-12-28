@@ -387,3 +387,473 @@ def test_vector_neut_requires_same_index_and_uses_finite_mean_on_zero_norm() -> 
     x_misaligned = pd.Series([1.0, 2.0, 3.0], index=["b", "a", "c"])
     with pytest.raises(AlignmentError, match="different indices"):
         factors.vector_neut(y, x_misaligned)
+
+
+# ---------------------------------------------------------------------------
+# Round 2 Red-Team Audit Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_ts_argmax_argmin_return_nan_on_all_nan_windows() -> None:
+    all_nan = pd.Series([np.nan] * 8)
+    assert indicators.ts_argmax(all_nan, window=4).isna().all()
+    assert indicators.ts_argmin(all_nan, window=4).isna().all()
+
+    df_mixed = pd.DataFrame(
+        {
+            "nan_col": [np.nan] * 6,
+            "gap_col": [1.0, np.nan, np.nan, np.nan, np.nan, 5.0],
+        }
+    )
+    res_max = indicators.ts_argmax(df_mixed, window=3)
+    res_min = indicators.ts_argmin(df_mixed, window=3)
+    assert res_max["nan_col"].isna().all()
+    assert res_min["nan_col"].isna().all()
+    # Window [2:5] = [nan, nan, nan] -> index 4 must be NaN; index 5 has [nan, nan, 5.0] -> valid
+    assert np.isnan(res_max["gap_col"].iloc[3])
+    assert np.isnan(res_max["gap_col"].iloc[4])
+    assert np.isnan(res_min["gap_col"].iloc[3])
+    assert np.isnan(res_min["gap_col"].iloc[4])
+
+
+def test_kama_obv_dma_handle_inf_without_runtime_warning() -> None:
+    idx = pd.date_range("2024-01-01", periods=10, freq="B")
+    s_inf = pd.Series([1.0, np.inf, 2.0, -np.inf, 3.0, 4.0, np.inf, 5.0, 6.0, 7.0], index=idx)
+    vol_inf = pd.Series(
+        [100.0, np.inf, 200.0, 50.0, np.inf, 10.0, 20.0, 30.0, 40.0, 50.0], index=idx
+    )
+    alpha_s = pd.Series([0.2, 0.5, 0.3, 0.4, 0.5, 0.2, 0.1, 0.5, 0.5, 0.5], index=idx)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        _ = indicators.kama(s_inf, window=3)
+        _ = indicators.obv(s_inf, vol_inf)
+        _ = indicators.dma(s_inf, alpha=alpha_s)
+
+
+def test_ts_regression_large_offset_no_rank_warning_and_accurate() -> None:
+    rng = np.random.default_rng(7)
+    dx = rng.normal(0.0, 1.0, 25)
+    x = pd.Series(1e12 + dx)
+    y = pd.Series(1e12 + 2.5 * dx + 0.5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        if hasattr(np, "exceptions") and hasattr(np.exceptions, "RankWarning"):
+            warnings.simplefilter("error", np.exceptions.RankWarning)
+        slope = factors.ts_regression(y, x, window=10, rettype=1)
+        r2 = factors.ts_regression(y, x, window=10, rettype=3)
+    assert np.isclose(slope.iloc[-1], 2.5, rtol=1e-4)
+    assert np.isclose(r2.iloc[-1], 1.0, atol=1e-6)
+
+
+def test_alpha_beta_and_treynor_no_overflow_and_no_complex() -> None:
+    idx = pd.date_range("2024-01-01", periods=20, freq="B")
+    huge = pd.Series(1e12 + np.linspace(0, 1.0, 20), index=idx)
+    bench = pd.Series(np.linspace(-0.01, 0.01, 20), index=idx)
+    a, b = evaluation.alpha_beta(
+        huge, bench, periods_per_year=252.0, min_observations=5, risk_free=0.0
+    )
+    assert isinstance(a, float) and np.isinf(a) and a > 0
+    assert isinstance(b, float)
+    tr = evaluation.treynor_ratio(
+        huge, bench, periods_per_year=252.0, min_observations=5, risk_free=0.0
+    )
+    assert isinstance(tr, float)
+
+    # alpha_daily <= -1.0 with fractional periods_per_year must never return complex
+    s_neg = pd.Series([-1.5] * 10, index=idx[:10])
+    b_zero = pd.Series([0.0] * 10, index=idx[:10])
+    a_neg, _ = evaluation.alpha_beta(
+        s_neg, b_zero, periods_per_year=252.5, min_observations=5, risk_free=0.0
+    )
+    assert isinstance(a_neg, float) and np.isnan(a_neg)
+
+
+def test_cumulative_nav_and_backtest_weights_large_returns_no_overflow_warning() -> None:
+    from quant_core import backtest
+
+    idx = pd.date_range("2024-01-01", periods=20, freq="B")
+    huge_s = pd.Series(1e20, index=idx)
+    w = pd.DataFrame(0.5, index=idx, columns=["A", "B"])
+    r = pd.DataFrame(1e20, index=idx, columns=["A", "B"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        nav = evaluation.cumulative_nav(huge_s)
+        res = backtest.backtest_weights(w, r)
+    assert np.isinf(nav.iloc[-1])
+    assert np.isinf(res.nav.iloc[-1])
+
+
+def test_cross_sectional_ic_pearson_inf_no_runtime_warning() -> None:
+    idx = pd.date_range("2024-01-01", periods=5, freq="B")
+    f = pd.DataFrame(
+        [
+            [1.0, 2.0, np.inf, 4.0],
+            [1.0, 2.0, 3.0, 4.0],
+            [np.inf, -np.inf, 1.0, 2.0],
+            [1, 2, 3, 4],
+            [4, 3, 2, 1],
+        ],
+        index=idx,
+        columns=["A", "B", "C", "D"],
+        dtype=float,
+    )
+    r = pd.DataFrame(
+        [[1.0, 2.0, 3.0, 4.0]] * 5,
+        index=idx,
+        columns=["A", "B", "C", "D"],
+        dtype=float,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        ic = evaluation.cross_sectional_ic(f, r, method="pearson", min_observations=3)
+    assert np.isnan(ic.iloc[0])
+    assert np.isclose(ic.iloc[1], 1.0)
+    assert np.isnan(ic.iloc[2])
+
+
+def test_stats_t_sf_nan_and_extreme_values() -> None:
+    from quant_core.evaluation import _stats
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        assert np.isnan(_stats.t_sf(np.nan, df=10.0))
+        assert _stats.t_sf(1e300, df=10.0) == 0.0
+        assert _stats.t_sf(-1e300, df=10.0) == 1.0
+        assert _stats.t_sf(np.inf, df=10.0) == 0.0
+        assert _stats.t_sf(-np.inf, df=10.0) == 1.0
+
+
+def test_risk_tracking_error_rejects_inf() -> None:
+    w = np.array([0.5, 0.5])
+    b = np.array([0.4, 0.6])
+    cov_inf = np.array([[0.01, np.inf], [0.0, 0.01]])
+    with pytest.raises(ValueError, match="must not contain inf"):
+        risk.tracking_error(w, b, cov_inf)
+    with pytest.raises(ValueError, match="must not contain inf"):
+        risk.tracking_error(np.array([np.inf, 0.5]), b, np.eye(2) * 0.01)
+
+
+def test_nullable_float64_dataframe_pd_na_panel_and_backtest() -> None:
+    from quant_core import backtest
+
+    idx = pd.date_range("2024-01-01", periods=12, freq="B")
+    df = pd.DataFrame(
+        {
+            "A": [10.0, pd.NA, 12.0, 11.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0],
+            "B": [20.0] * 12,
+        },
+        index=idx,
+        dtype="Float64",
+    )
+    vol = pd.DataFrame(
+        {"A": [100.0, pd.NA] + [100.0] * 10, "B": [200.0] * 12}, index=idx, dtype="Float64"
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        tr = indicators.atr(df + 1.0, df - 1.0, df, window=3)
+        adx_val, _, _ = indicators.adx(df + 1.0, df - 1.0, df, window=3)
+        obv_val = indicators.obv(df, vol)
+        fi_val = indicators.force_index(df, vol)
+    assert tr.shape == df.shape
+    assert adx_val.shape == df.shape
+    assert obv_val.shape == df.shape
+    assert fi_val.shape == df.shape
+
+    w = pd.DataFrame({"A": [0.5] * 5, "B": [0.5] * 5}, index=idx[:5], dtype="Float64")
+    r = pd.DataFrame({"A": [0.01] * 5, "B": [0.02] * 5}, index=idx[:5], dtype="Float64")
+    bt = backtest.backtest_weights(w, r)
+    assert len(bt.net_returns) == 5
+
+
+def test_mask_before_disclosure_rejects_misaligned_indices() -> None:
+    from quant_core import timeseries
+    from quant_core.exceptions import AlignmentError
+
+    idx = pd.date_range("2024-01-01", periods=4, freq="B")
+    frame = pd.DataFrame({"factor": [1.0, 2.0, 3.0, 4.0]}, index=idx)
+    as_of = pd.Series(idx, index=idx)
+    disc_misaligned = pd.Series(idx, index=idx[::-1])
+    with pytest.raises(AlignmentError):
+        timeseries.mask_before_disclosure(
+            frame, ["factor"], as_of=as_of, disclosure_date=disc_misaligned
+        )
+    with pytest.raises(AlignmentError):
+        timeseries.mask_before_disclosure(
+            frame,
+            ["factor"],
+            as_of=as_of.reset_index(drop=True),
+            disclosure_date=as_of.reset_index(drop=True),
+        )
+
+
+def test_benchmark_as_returns_handles_leading_pd_na() -> None:
+    idx = pd.date_range("2024-01-01", periods=10, freq="B")
+    s = pd.Series(
+        [pd.NA, 0.01, -0.02, 0.03, 0.01, -0.01, 0.02, 0.01, -0.01, 0.02], index=idx, dtype="Float64"
+    )
+    b = pd.Series(
+        [pd.NA, 0.005, -0.01, 0.02, 0.005, -0.005, 0.01, 0.005, -0.005, 0.01],
+        index=idx,
+        dtype="Float64",
+    )
+    a, beta = evaluation.alpha_beta(s, b, periods_per_year=252.0, min_observations=5, risk_free=0.0)
+    assert np.isfinite(a) and np.isfinite(beta)
+    tr = evaluation.treynor_ratio(s, b, periods_per_year=252.0, min_observations=5, risk_free=0.0)
+    assert np.isfinite(tr)
+
+
+# ---------------------------------------------------------------------------
+# Round 3 Red-Team Audit Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_risk_free_at_or_below_minus_one_raises_value_error() -> None:
+    from quant_core.evaluation import _rates
+
+    idx = pd.date_range("2024-01-01", periods=10, freq="B")
+    r = pd.Series(np.linspace(-0.01, 0.02, 10), index=idx)
+    with pytest.raises(ValueError, match="risk_free"):
+        _rates.annual_risk_free_to_period_rate(-1.0, periods_per_year=252.5)
+    with pytest.raises(ValueError, match="risk_free"):
+        _rates.annual_risk_free_to_period_rate(-1.5, periods_per_year=252.5)
+    with pytest.raises(ValueError, match="risk_free"):
+        evaluation.sharpe_ratio(r, periods_per_year=252.5, risk_free=-1.5)
+    with pytest.raises(ValueError, match="risk_free"):
+        evaluation.sortino_ratio(r, periods_per_year=252.5, risk_free=-1.5)
+    with pytest.raises(ValueError, match="risk_free"):
+        evaluation.alpha_beta(r, r, periods_per_year=252.5, min_observations=5, risk_free=-1.5)
+    with pytest.raises(ValueError, match="risk_free"):
+        evaluation.treynor_ratio(r, r, periods_per_year=252.5, min_observations=5, risk_free=-1.5)
+
+
+def test_ts_backfill_window_one_is_noop_and_nonpositive_raises() -> None:
+    s = pd.Series([1.0, np.nan, 3.0, np.nan])
+    res = factors.ts_backfill(s, window=1)
+    pd.testing.assert_series_equal(res, s)
+    assert res is not s
+    with pytest.raises(ValueError):
+        factors.ts_backfill(s, window=0)
+    with pytest.raises(ValueError):
+        factors.ts_backfill(s, window=-2)
+
+
+def test_indicators_and_factors_reject_nonpositive_window() -> None:
+    s = pd.Series(np.linspace(10.0, 20.0, 10))
+    for fn in [
+        indicators.roc,
+        indicators.momentum,
+        indicators.kama,
+        indicators.rsi,
+        indicators.ts_rank,
+        indicators.ts_slope,
+        indicators.ts_std,
+        indicators.ts_sum,
+        indicators.qlib_ols_slope,
+        indicators.qlib_ols_rsquare,
+        indicators.qlib_ols_resi,
+        factors.ts_ir,
+        factors.last_diff_value,
+    ]:
+        with pytest.raises(ValueError):
+            fn(s, window=0)
+        with pytest.raises(ValueError):
+            fn(s, window=-3)
+
+
+def test_ddof_rejects_negative_in_volatility_and_ic_std() -> None:
+    r = pd.Series([0.01, -0.02, 0.03, 0.01, -0.01])
+    with pytest.raises(ValueError, match="ddof"):
+        evaluation.annualized_volatility(r, periods_per_year=252.0, ddof=-1)
+    with pytest.raises(ValueError, match="ddof"):
+        evaluation.ic_std(r, ddof=-1)
+
+
+def test_shrinkage_estimators_huge_returns_no_runtime_warning() -> None:
+    idx = pd.date_range("2024-01-01", periods=15, freq="B")
+    rng = np.random.default_rng(1)
+    huge = pd.DataFrame(
+        np.ones((15, 3)) * 1e100 + rng.normal(0.0, 1e90, (15, 3)),
+        index=idx,
+        columns=["A", "B", "C"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        cov_lw, alpha_lw = risk.ledoit_wolf_shrinkage(huge)
+        cov_cc, alpha_cc = risk.constant_correlation_shrinkage(huge)
+    assert cov_lw.shape == (3, 3) and 0.0 <= alpha_lw <= 1.0
+    assert cov_cc.shape == (3, 3) and 0.0 <= alpha_cc <= 1.0
+
+
+def test_portfolio_optimization_wraps_cvxpy_solver_error_as_numerical_error() -> None:
+    pytest.importorskip("cvxpy")
+    from quant_core import portfolio
+    from quant_core.exceptions import InfeasibleError, NumericalError
+
+    cov_huge = np.eye(3) * 1e150
+    mu = np.array([0.05, 0.03, 0.04])
+    w_bench = np.array([1 / 3, 1 / 3, 1 / 3])
+    for call in [
+        lambda: portfolio.minimum_variance_weights(cov_huge),
+        lambda: portfolio.mean_variance_weights(mu, cov_huge, risk_aversion=1.0),
+        lambda: portfolio.maximum_sharpe_weights(mu, cov_huge),
+        lambda: portfolio.tracking_error_weights(mu, cov_huge, w_bench, risk_aversion=1.0),
+    ]:
+        with pytest.raises((NumericalError, InfeasibleError)):
+            call()
+
+
+def test_rolling_indicators_factors_and_benchmark_reject_nonpositive_window() -> None:
+    idx = pd.date_range("2024-01-01", periods=12, freq="B")
+    o = pd.Series(np.linspace(10.0, 20.0, 12), index=idx)
+    h = o + 2.0
+    low = o - 1.0
+    c = o + 0.5
+    v = pd.Series(np.linspace(100.0, 200.0, 12), index=idx)
+    r = pd.Series(
+        [0.01, -0.02, 0.03, 0.01, -0.01, 0.02, -0.01, 0.01, 0.02, -0.02, 0.01, 0.01], index=idx
+    )
+
+    for bad_w in (0, -2):
+        for call in [
+            lambda w=bad_w: indicators.kdj(h, low, c, n=w),
+            lambda w=bad_w: indicators.wr(h, low, c, window=w),
+            lambda w=bad_w: indicators.cci(h, low, c, window=w),
+            lambda w=bad_w: indicators.parkinson_volatility(
+                h, low, window=w, periods_per_year=252.0
+            ),
+            lambda w=bad_w: indicators.garman_klass_volatility(
+                o, h, low, c, window=w, periods_per_year=252.0
+            ),
+            lambda w=bad_w: indicators.rogers_satchell_volatility(
+                o, h, low, c, window=w, periods_per_year=252.0
+            ),
+            lambda w=bad_w: indicators.vwma(c, v, window=w),
+            lambda w=bad_w: indicators.mfi(h, low, c, v, window=w),
+            lambda w=bad_w: indicators.cmf(h, low, c, v, window=w),
+            lambda w=bad_w: factors.ts_regression(c, o, window=w, rettype=0),
+            lambda w=bad_w: evaluation.rolling_beta(r, r, window=w),
+            lambda w=bad_w: evaluation.ulcer_index(c, window=w),
+        ]:
+            with pytest.raises(ValueError):
+                call()
+
+
+# ---------------------------------------------------------------------------
+# Round 4 Red-Team Audit Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_backtest_weights_rejects_non_dataframe_with_type_error() -> None:
+    from quant_core import backtest
+
+    idx = pd.date_range("2024-01-01", periods=5, freq="B")
+    w = pd.DataFrame({"A": 0.5, "B": 0.5}, index=idx)
+    r_series = pd.Series([0.01, -0.01, 0.02, 0.0, 0.01], index=idx)
+    with pytest.raises(TypeError):
+        backtest.backtest_weights(w, r_series)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        backtest.backtest_weights(r_series, w)  # type: ignore[arg-type]
+
+
+def test_drawdown_metrics_huge_returns_no_runtime_warning() -> None:
+    idx = pd.date_range("2024-01-01", periods=10, freq="B")
+    huge = pd.Series(np.full(10, 1e100), index=idx)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        _ = evaluation.max_drawdown(huge)
+        _ = evaluation.calmar_ratio(huge, periods_per_year=252.0)
+        _ = evaluation.relative_drawdown(huge, huge)
+
+
+def test_evaluation_scalar_parameter_guards() -> None:
+    idx = pd.date_range("2024-01-01", periods=35, freq="B")
+    rng = np.random.default_rng(7)
+    r = pd.Series(rng.normal(0.001, 0.01, 35), index=idx)
+
+    with pytest.raises(ValueError, match="percentile"):
+        evaluation.tail_ratio(r, lower_percentile=95.0, upper_percentile=5.0)
+    with pytest.raises(ValueError, match="max_lag"):
+        evaluation.ic_decay(r, max_lag=0)
+    with pytest.raises(ValueError, match="max_lag"):
+        evaluation.ic_decay(r, max_lag=-2)
+    with pytest.raises(ValueError, match="maxlags"):
+        evaluation.newey_west_tstat(r, maxlags=-1)
+    with pytest.raises(ValueError, match="oos_ratio"):
+        evaluation.split_bootstrap_overfit_probability(r, oos_ratio=0.0, n_bootstrap=10, rng=rng)
+    with pytest.raises(ValueError, match="oos_ratio"):
+        evaluation.split_bootstrap_overfit_probability(r, oos_ratio=1.0, n_bootstrap=10, rng=rng)
+    with pytest.raises(ValueError, match="n_bootstrap"):
+        evaluation.split_bootstrap_overfit_probability(r, oos_ratio=0.3, n_bootstrap=0, rng=rng)
+
+
+def test_factors_lookahead_and_scalar_parameter_guards() -> None:
+    idx = pd.date_range("2024-01-01", periods=12, freq="B")
+    s = pd.Series(np.linspace(10.0, 22.0, 12), index=idx)
+    df = pd.DataFrame({"A": s, "B": s * 1.1, "C": s * 0.9}, index=idx)
+    g = pd.Series(["G1", "G1", "G2"], index=["A", "B", "C"])
+
+    with pytest.raises(ValueError, match="lag"):
+        factors.ts_regression(s, s, window=5, lag=-2, rettype=0)
+    with pytest.raises(ValueError, match="periods_per_year"):
+        factors.year_over_year(s, periods_per_year=0)
+    with pytest.raises(ValueError, match="periods_per_year"):
+        factors.year_over_year(s, periods_per_year=-4)
+    with pytest.raises(ValueError, match="n_buckets"):
+        factors.bucket(s, n_buckets=0)
+    with pytest.raises(ValueError, match="n_buckets"):
+        factors.bucket(s, n_buckets=-2)
+    with pytest.raises(ValueError, match="hump"):
+        factors.humpdecay(s, hump=-0.1)
+    with pytest.raises(ValueError, match="hump"):
+        factors.humpdecay(s, hump=np.nan)
+    with pytest.raises(ValueError, match="lower_q|upper_q"):
+        factors.pasteurize(s, lower_q=0.9, upper_q=0.1)
+    with pytest.raises(ValueError, match="ddof"):
+        factors.cross_zscore(df, ddof=-1)
+    with pytest.raises(ValueError, match="ddof"):
+        factors.group_zscore(df.iloc[0], group=g, ddof=-1)
+    with pytest.raises(ValueError, match="limits"):
+        factors.winsorize(df, method="quantile", limits=(0.6, 0.6))
+    with pytest.raises(ValueError, match="mad_n"):
+        factors.winsorize(df, method="mad", mad_n=-1.0)
+
+
+def test_indicators_and_risk_scalar_parameter_guards() -> None:
+    idx = pd.date_range("2024-01-01", periods=12, freq="B")
+    o = pd.Series(np.linspace(10.0, 20.0, 12), index=idx)
+    h, low, c = o + 2.0, o - 1.0, o + 0.5
+
+    with pytest.raises(ValueError):
+        indicators.macd(c, fast=0, slow=26, signal=9)
+    with pytest.raises(ValueError):
+        indicators.macd(c, fast=12, slow=26, signal=0)
+    with pytest.raises(ValueError):
+        indicators.kdj(h, low, c, n=9, m1=0, m2=3)
+    with pytest.raises(ValueError):
+        indicators.kdj(h, low, c, n=9, m1=3, m2=0)
+    with pytest.raises(ValueError):
+        indicators.adx(h, low, c, window=0)
+    with pytest.raises(ValueError):
+        indicators.dmi(h, low, c, window=0)
+    with pytest.raises(ValueError):
+        indicators.sar(h, low, af_start=0.0)
+    with pytest.raises(ValueError):
+        indicators.sar(h, low, af_increment=-0.01)
+    with pytest.raises(ValueError):
+        indicators.sar(h, low, af_max=0.0)
+    with pytest.raises(ValueError):
+        indicators.ma_multi_align(c, windows=())
+    with pytest.raises(ValueError):
+        indicators.boll(c, window=5, num_std=-1.0)
+    with pytest.raises(ValueError, match="ddof"):
+        indicators.ts_std(c, window=5, ddof=-1)
+    with pytest.raises(ValueError, match="skip"):
+        indicators.ema_seeded(c, window=5, skip=-1)
+    with pytest.raises(ValueError, match="skip"):
+        indicators.wilder_mean_smooth(c, window=5, skip=-1)
+    with pytest.raises(ValueError, match="skip"):
+        indicators.wilder_sum_smooth(c, window=5, skip=-1)
+    with pytest.raises(ValueError):
+        risk.effective_sample_size(0, halflife=5.0)
+    with pytest.raises(ValueError, match="floor"):
+        risk.project_psd(np.eye(3), floor=-1.0)

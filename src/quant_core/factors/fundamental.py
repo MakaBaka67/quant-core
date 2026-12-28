@@ -18,7 +18,7 @@ different mask, and this module has no opinion on which).
 from __future__ import annotations
 
 from quant_core._typing import Panel, ZeroDenominatorPolicy
-from quant_core._validate import require_aligned
+from quant_core._validate import require_aligned, require_positive_integer
 from quant_core.factors.construction import value_ratio
 
 
@@ -93,5 +93,6 @@ def year_over_year(
         (:func:`value_ratio`'s), so it reuses it rather than introducing
         a second, threshold-based one.
     """
+    require_positive_integer(periods_per_year, "year_over_year: periods_per_year")
     shifted = values.shift(periods_per_year)
     return value_ratio(values - shifted, shifted.abs(), zero_denominator=zero_denominator)

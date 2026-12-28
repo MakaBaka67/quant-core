@@ -25,7 +25,12 @@ import pandas as pd
 
 from quant_core._panel import full_like, row_positions_like, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned, require_series_or_dataframe
+from quant_core._validate import (
+    require_aligned,
+    require_non_negative_integer,
+    require_positive_integer,
+    require_series_or_dataframe,
+)
 
 
 def ref(series: Panel, *, periods: int) -> Panel:
@@ -51,12 +56,15 @@ def ts_diff(series: Panel, *, periods: int = 1) -> Panel:
 def ts_sum(series: Panel, *, window: int, min_periods: int | None = None) -> Panel:
     """Rolling sum. ``min_periods`` defaults to ``window`` (strict, matches
     ts_sum in the source -- see module warm-up note)."""
+    require_positive_integer(window, "ts_sum: window")
     return series.rolling(window=window, min_periods=min_periods).sum()
 
 
 def ts_std(series: Panel, *, window: int, ddof: int = 1, min_periods: int | None = None) -> Panel:
     """Rolling standard deviation. ``min_periods`` defaults to ``window``
     (strict, matches the source)."""
+    require_positive_integer(window, "ts_std: window")
+    require_non_negative_integer(ddof, "ts_std: ddof")
     return series.rolling(window=window, min_periods=min_periods).std(ddof=ddof)
 
 
@@ -78,6 +86,7 @@ def ts_slope(series: Panel, *, window: int) -> Panel:
     exactly as it was for ``np.polyfit``'s own ``np.isnan(x).any()`` guard.
     """
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "ts_slope: window")
     if window < 2:
         return full_like(series, np.nan)
 
@@ -111,6 +120,7 @@ def ts_rank(series: Panel, *, window: int) -> Panel:
     window containing any NaN is NaN, not just an incomplete leading window.
     """
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "ts_rank: window")
     if window < 2:
         return full_like(series, np.nan)
 
@@ -272,8 +282,9 @@ def dma(series: Panel, *, alpha: float | Panel) -> Panel:
 
     result = np.zeros_like(c)
     result[0] = c[0]
-    for i in range(1, c.shape[0]):
-        result[i] = a[i] * c[i] + (1 - a[i]) * result[i - 1]
+    with np.errstate(invalid="ignore", over="ignore"):
+        for i in range(1, c.shape[0]):
+            result[i] = a[i] * c[i] + (1 - a[i]) * result[i - 1]
 
     value = result if is_frame else result[:, 0]
     return wrap_like(value, series)
@@ -312,7 +323,10 @@ def _ts_arg_extreme(series: Panel, *, window: int, np_func: Callable[..., np.nda
     result = np.empty((n_rows, n_cols), dtype=float)
     warm = min(window - 1, n_rows)
     for i in range(warm):
-        result[i, :] = np_func(grid[: i + 1, :], axis=0)
+        sl = grid[: i + 1, :]
+        all_nan = np.isnan(sl).all(axis=0)
+        vals = np_func(sl, axis=0).astype(float, copy=False)
+        result[i, :] = np.where(all_nan, np.nan, vals)
     if n_rows >= window:
         n_win = n_rows - window + 1
         step = max(1, int(32_000_000 // max(1, n_cols * window * 8)))
@@ -321,7 +335,9 @@ def _ts_arg_extreme(series: Panel, *, window: int, np_func: Callable[..., np.nda
             windows = np.lib.stride_tricks.sliding_window_view(
                 grid[s0 : s1 + window - 1], window, axis=0
             )
-            result[window - 1 + s0 : window - 1 + s1, :] = np_func(windows, axis=-1)
+            all_nan = np.isnan(windows).all(axis=-1)
+            vals = np_func(windows, axis=-1).astype(float, copy=False)
+            result[window - 1 + s0 : window - 1 + s1, :] = np.where(all_nan, np.nan, vals)
 
     return wrap_like(result[:, 0] if is_series else result, series)
 

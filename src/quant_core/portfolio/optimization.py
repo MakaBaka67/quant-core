@@ -244,7 +244,10 @@ def minimum_variance_weights(
         max_weights=max_weights,
     )
     problem = cp.Problem(cp.Minimize(risk), constraints)
-    problem.solve()
+    try:
+        problem.solve()
+    except cp.error.SolverError as exc:
+        raise NumericalError(f"minimum_variance_weights: solver failed ({exc})") from exc
     if problem.status not in ("optimal", "optimal_inaccurate") or w.value is None:
         raise InfeasibleError(f"minimum_variance_weights: solver status {problem.status!r}")
 
@@ -358,7 +361,10 @@ def mean_variance_weights(
         max_weights=max_weights,
     )
     problem = cp.Problem(objective, constraints)
-    problem.solve()
+    try:
+        problem.solve()
+    except cp.error.SolverError as exc:
+        raise NumericalError(f"mean_variance_weights: solver failed ({exc})") from exc
     if problem.status not in ("optimal", "optimal_inaccurate") or w.value is None:
         raise InfeasibleError(f"mean_variance_weights: solver status {problem.status!r}")
 
@@ -452,7 +458,10 @@ def maximum_sharpe_weights(
         max_weights=max_weights,
     )
     problem = cp.Problem(cp.Maximize((mu - risk_free) @ y), constraints)
-    problem.solve()
+    try:
+        problem.solve()
+    except cp.error.SolverError as exc:
+        raise NumericalError(f"maximum_sharpe_weights: solver failed ({exc})") from exc
     if (
         problem.status not in ("optimal", "optimal_inaccurate")
         or y.value is None
@@ -564,7 +573,10 @@ def tracking_error_weights(
         max_weights=max_weights,
     )
     problem = cp.Problem(objective, constraints)
-    problem.solve()
+    try:
+        problem.solve()
+    except cp.error.SolverError as exc:
+        raise NumericalError(f"tracking_error_weights: solver failed ({exc})") from exc
     if problem.status not in ("optimal", "optimal_inaccurate") or w.value is None:
         raise InfeasibleError(f"tracking_error_weights: solver status {problem.status!r}")
 

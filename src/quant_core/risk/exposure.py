@@ -105,8 +105,13 @@ def tracking_error(
     different question (risk model vs. realized history); both are kept
     because both are standard usages of the term.
     """
-    active = np.asarray(weights, dtype=float) - np.asarray(benchmark_weights, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    b = np.asarray(benchmark_weights, dtype=float)
     sigma = np.asarray(covariance, dtype=float)
+    require_no_inf(w, name="tracking_error: weights")
+    require_no_inf(b, name="tracking_error: benchmark_weights")
+    require_no_inf(sigma, name="tracking_error: covariance")
+    active = w - b
     variance = float(active @ sigma @ active)
     return float(np.sqrt(max(variance, 0.0)))
 

@@ -13,7 +13,12 @@ import numpy as np
 import pandas as pd
 
 from quant_core._results import BacktestResult
-from quant_core._validate import require_finite, require_non_empty, require_non_negative
+from quant_core._validate import (
+    require_dataframe,
+    require_finite,
+    require_non_empty,
+    require_non_negative,
+)
 from quant_core.evaluation.performance import cumulative_nav
 
 
@@ -85,6 +90,8 @@ def backtest_weights(
         If ``weights`` or ``returns`` is empty, do not share the same
         index and columns, contain NaN, or if ``lag`` is negative.
     """
+    require_dataframe(weights, "weights")
+    require_dataframe(returns, "returns")
     require_non_empty(weights, name="backtest_weights: weights")
     require_non_empty(returns, name="backtest_weights: returns")
     if lag < 0:
@@ -94,7 +101,7 @@ def backtest_weights(
     if not weights.columns.equals(returns.columns):
         raise ValueError("backtest_weights: weights and returns must share the same columns")
     require_finite(weights.to_numpy(), name="backtest_weights: weights")
-    if np.isinf(returns.to_numpy()).any():
+    if np.isinf(returns.to_numpy(dtype=float, na_value=np.nan)).any():
         raise ValueError("backtest_weights: returns must not contain inf")
 
     shifted = weights.shift(lag).fillna(0.0) if lag != 0 else weights
@@ -104,7 +111,7 @@ def backtest_weights(
     # asset with NaN return but zero weight (e.g. outside the traded
     # universe that day) is economically irrelevant and does not raise.
     unresolved_nan = returns.isna() & (shifted != 0.0)
-    if unresolved_nan.to_numpy().any():
+    if unresolved_nan.to_numpy(dtype=bool, na_value=False).any():
         raise ValueError(
             "backtest_weights: returns contains NaN for an asset with nonzero "
             "weight (a held position with unknown return would be silently "

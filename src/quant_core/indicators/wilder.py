@@ -31,7 +31,7 @@ import numpy as np
 
 from quant_core._panel import full_like
 from quant_core._typing import Panel
-from quant_core._validate import require_series_or_dataframe
+from quant_core._validate import require_non_negative_integer, require_series_or_dataframe
 
 
 def wilder_sum_smooth(series: Panel, *, window: int, skip: int = 0) -> Panel:
@@ -41,6 +41,7 @@ def wilder_sum_smooth(series: Panel, *, window: int, skip: int = 0) -> Panel:
     require_series_or_dataframe(series, "series")
     if window <= 1:
         raise ValueError("wilder_sum_smooth: window must be > 1")
+    require_non_negative_integer(skip, "wilder_sum_smooth: skip")
     n = len(series)
     pos = skip + window - 2
     out = full_like(series, np.nan)
@@ -66,6 +67,7 @@ def wilder_mean_smooth(series: Panel, *, window: int, skip: int = 0) -> Panel:
     require_series_or_dataframe(series, "series")
     if window <= 0:
         raise ValueError("wilder_mean_smooth: window must be positive")
+    require_non_negative_integer(skip, "wilder_mean_smooth: skip")
     n = len(series)
     pos = skip + window - 1
     out = full_like(series, np.nan)
@@ -96,6 +98,7 @@ def ema_seeded(series: Panel, *, window: int, skip: int = 0) -> Panel:
     require_series_or_dataframe(series, "series")
     if window <= 0:
         raise ValueError("ema_seeded: window must be positive")
+    require_non_negative_integer(skip, "ema_seeded: skip")
     n = len(series)
     pos = skip + window - 1
     out = full_like(series, np.nan)

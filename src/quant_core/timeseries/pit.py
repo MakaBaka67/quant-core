@@ -123,6 +123,12 @@ def mask_before_disclosure(
         )
     require_series(as_of, "as_of")
     require_series(disclosure_date, "disclosure_date")
+    if not as_of.index.equals(frame.index) or not disclosure_date.index.equals(frame.index):
+        from quant_core.exceptions import AlignmentError
+
+        raise AlignmentError(
+            "mask_before_disclosure: as_of and disclosure_date must share frame's index"
+        )
     future_disclosure_mask = disclosure_date > as_of
     if disclosure_nan_policy == "mask":
         future_disclosure_mask = future_disclosure_mask | disclosure_date.isna()

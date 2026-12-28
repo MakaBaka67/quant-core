@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core._typing import TiesMethod, WinsorizeMethod, ZeroVariancePolicy
-from quant_core._validate import require_dataframe
+from quant_core._validate import require_dataframe, require_finite, require_non_negative_integer
 
 
 def cross_rank(
@@ -71,6 +71,7 @@ def cross_zscore(
         source call sites.
     """
     require_dataframe(panel, "panel")
+    require_non_negative_integer(ddof, "cross_zscore: ddof")
     with np.errstate(invalid="ignore", divide="ignore"):
         mean = panel.mean(axis=1)
         std = panel.std(axis=1, ddof=ddof)
@@ -117,6 +118,19 @@ def winsorize(
     require_dataframe(panel, "panel")
     if method not in ("quantile", "mad"):
         raise ValueError(f"winsorize: unknown method {method!r}, expected 'quantile' or 'mad'")
+    if method == "quantile":
+        if len(limits) != 2:
+            raise ValueError(f"winsorize: limits must be a 2-tuple, got {limits!r}")
+        require_finite(limits[0], name="winsorize: limits[0]")
+        require_finite(limits[1], name="winsorize: limits[1]")
+        if limits[0] < 0 or limits[1] < 0 or limits[0] + limits[1] >= 1.0:
+            raise ValueError(
+                f"winsorize: limits must be non-negative with sum < 1.0, got {limits!r}"
+            )
+    else:
+        require_finite(mad_n, name="winsorize: mad_n")
+        if mad_n < 0:
+            raise ValueError(f"winsorize: mad_n must be non-negative, got {mad_n}")
 
     if panel.empty:
         return panel.copy()

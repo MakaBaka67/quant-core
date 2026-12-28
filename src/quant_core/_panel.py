@@ -67,14 +67,26 @@ def elementwise_max(*panels: Panel) -> Panel:
     position-wise, and silently produces the wrong shape when more than one
     argument is a DataFrame.
     """
-    return reduce(np.fmax, panels)
+    arrays = [
+        p.to_numpy(dtype=float, na_value=np.nan)
+        if isinstance(p, (pd.Series, pd.DataFrame))
+        else np.asarray(p, dtype=float)
+        for p in panels
+    ]
+    return wrap_like(reduce(np.fmax, arrays), panels[0])
 
 
 def elementwise_min(*panels: Panel) -> Panel:
     """Elementwise minimum across two or more aligned Series/DataFrames,
     ignoring NaN unless every argument is NaN at that position (see
     :func:`elementwise_max`)."""
-    return reduce(np.fmin, panels)
+    arrays = [
+        p.to_numpy(dtype=float, na_value=np.nan)
+        if isinstance(p, (pd.Series, pd.DataFrame))
+        else np.asarray(p, dtype=float)
+        for p in panels
+    ]
+    return wrap_like(reduce(np.fmin, arrays), panels[0])
 
 
 def reduce_any(mask: Panel) -> bool:
@@ -83,12 +95,16 @@ def reduce_any(mask: Panel) -> bool:
     ``mask.any()`` alone is not this: for a DataFrame it reduces only along
     the row axis and returns a per-column Series, not a single bool.
     """
-    return bool(np.asarray(mask).any())
+    if isinstance(mask, (pd.Series, pd.DataFrame)):
+        return bool(mask.to_numpy(dtype=bool, na_value=False).any())
+    return bool(np.asarray(mask, dtype=bool).any())
 
 
 def reduce_all(mask: Panel) -> bool:
     """True if every element of ``mask`` is True, regardless of its ndim."""
-    return bool(np.asarray(mask).all())
+    if isinstance(mask, (pd.Series, pd.DataFrame)):
+        return bool(mask.to_numpy(dtype=bool, na_value=False).all())
+    return bool(np.asarray(mask, dtype=bool).all())
 
 
 def broadcast_column_reduction(like: Panel, reduction: Panel) -> Panel:

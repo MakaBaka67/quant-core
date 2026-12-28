@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from quant_core._typing import Panel
+from quant_core._validate import require_finite
 from quant_core.indicators.moving import ma
 
 
@@ -34,6 +35,9 @@ def llv(low: Panel, *, window: int) -> Panel:
 
 def boll(close: Panel, *, window: int = 20, num_std: float = 2.0) -> tuple[Panel, Panel, Panel]:
     """Bollinger Bands. Returns (upper, mid, lower)."""
+    require_finite(num_std, name="boll: num_std")
+    if num_std < 0:
+        raise ValueError(f"boll: num_std must be non-negative, got {num_std}")
     mid = ma(close, window=window)
     std = close.rolling(window=window).std()
     upper = mid + num_std * std

@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core._results import ICSummary
-from quant_core._validate import require_dataframe, require_no_inf
+from quant_core._validate import require_dataframe, require_no_inf, require_positive_integer
 
 
 def _fast_row_rank(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
@@ -65,21 +65,22 @@ def _vectorized_row_corr(
     a_clean = np.where(valid, a, 0.0)
     b_clean = np.where(valid, b, 0.0)
 
-    mean_a = a_clean.sum(axis=1) / safe_n
-    mean_b = b_clean.sum(axis=1) / safe_n
+    with np.errstate(invalid="ignore", over="ignore"):
+        mean_a = a_clean.sum(axis=1) / safe_n
+        mean_b = b_clean.sum(axis=1) / safe_n
 
-    da = np.where(valid, a_clean - mean_a[:, None], 0.0)
-    db = np.where(valid, b_clean - mean_b[:, None], 0.0)
+        da = np.where(valid, a_clean - mean_a[:, None], 0.0)
+        db = np.where(valid, b_clean - mean_b[:, None], 0.0)
 
-    var_a = np.einsum("ij,ij->i", da, da) / safe_n
-    var_b = np.einsum("ij,ij->i", db, db) / safe_n
-    std_a = np.sqrt(np.maximum(var_a, 0.0))
-    std_b = np.sqrt(np.maximum(var_b, 0.0))
-    cov = np.einsum("ij,ij->i", da, db) / safe_n
+        var_a = np.einsum("ij,ij->i", da, da) / safe_n
+        var_b = np.einsum("ij,ij->i", db, db) / safe_n
+        std_a = np.sqrt(np.maximum(var_a, 0.0))
+        std_b = np.sqrt(np.maximum(var_b, 0.0))
+        cov = np.einsum("ij,ij->i", da, db) / safe_n
 
-    non_degenerate = enough & (std_a >= 1e-15) & (std_b >= 1e-15)
-    denom = np.where(non_degenerate, std_a * std_b, 1.0)
-    corr = np.where(non_degenerate, cov / denom, np.nan)
+        non_degenerate = enough & (std_a >= 1e-15) & (std_b >= 1e-15)
+        denom = np.where(non_degenerate, std_a * std_b, 1.0)
+        corr = np.where(non_degenerate, cov / denom, np.nan)
     return np.where(np.isfinite(corr), corr, np.nan)
 
 
@@ -150,6 +151,8 @@ def ic_std(ic_series: pd.Series, *, ddof: int = 1) -> float:
     """Standard deviation of the non-NaN IC values."""
     valid = ic_series.dropna()
     require_no_inf(valid.to_numpy(), "ic_std: ic_series")
+    if isinstance(ddof, bool) or not isinstance(ddof, (int, np.integer)) or ddof < 0:
+        raise ValueError(f"ic_std: ddof must be a non-negative integer, got {ddof!r}")
     return float(valid.std(ddof=ddof)) if len(valid) > 0 else 0.0
 
 
@@ -185,6 +188,7 @@ def ic_decay(ic_series: pd.Series, *, max_lag: int = 5) -> float:
     """
     valid = ic_series.dropna()
     require_no_inf(valid.to_numpy(), "ic_decay: ic_series")
+    require_positive_integer(max_lag, "ic_decay: max_lag")
     if len(valid) <= 10:
         return 0.0
     lags = []

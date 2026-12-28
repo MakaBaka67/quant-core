@@ -28,7 +28,11 @@ import numpy as np
 import pandas as pd
 
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned, require_series_or_dataframe
+from quant_core._validate import (
+    require_aligned,
+    require_positive_integer,
+    require_series_or_dataframe,
+)
 
 
 def qlib_mean(series: Panel, *, window: int) -> Panel:
@@ -146,6 +150,7 @@ def _rolling_ols_1d(arr: np.ndarray, window: int, rettype: int) -> np.ndarray:
 
 def _apply_rolling_ols(series: Panel, *, window: int, rettype: int) -> Panel:
     require_series_or_dataframe(series, "series")
+    require_positive_integer(window, "qlib_ols: window")
     if isinstance(series, pd.DataFrame):
         out = {
             col: _rolling_ols_1d(series[col].to_numpy(dtype=float, copy=False), window, rettype)

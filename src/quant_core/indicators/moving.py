@@ -11,7 +11,7 @@ import numpy as np
 
 from quant_core._panel import full_like, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_series_or_dataframe
+from quant_core._validate import require_positive_integer, require_series_or_dataframe
 
 
 def ma(series: Panel, *, window: int) -> Panel:
@@ -78,6 +78,7 @@ def kama(close: Panel, *, window: int = 20) -> Panel:
         Efficiency-ratio lookback window, default 20.
     """
     require_series_or_dataframe(close, "close")
+    require_positive_integer(window, "kama: window")
     c = close.to_numpy(dtype=float)
     n = c.shape[0]
     if n < window:
@@ -86,21 +87,22 @@ def kama(close: Panel, *, window: int = 20) -> Panel:
     # panel -- either way the shape np.diff's `prepend` needs to match c on
     # every axis but 0.
     prepend = c[:1]
-    change = np.abs(c[window:] - c[: n - window])
-    abs_diff = np.abs(np.diff(c, axis=0, prepend=prepend))
-    volatility = np.cumsum(abs_diff, axis=0)
-    vol_diff = volatility[window:] - volatility[: n - window]
-    er = change / (vol_diff + 1e-12)
-    fast_sc = 2.0 / 3.0
-    slow_sc = 2.0 / 31.0
-    smoothing = er * (fast_sc - slow_sc) + slow_sc
-    smoothing_sq = smoothing * smoothing
-    kama_arr = np.full_like(c, np.nan, dtype=float)
-    kama_arr[window - 1] = c[window - 1]
-    # Recursion is row-by-row but, for a panel, each column's recursion is
-    # independent of the others -- the loop below updates every column of
-    # row i from row i-1 in one vectorized step, not one Python call per
-    # symbol.
-    for i in range(window, n):
-        kama_arr[i] = kama_arr[i - 1] + smoothing_sq[i - window] * (c[i] - kama_arr[i - 1])
+    with np.errstate(invalid="ignore", over="ignore"):
+        change = np.abs(c[window:] - c[: n - window])
+        abs_diff = np.abs(np.diff(c, axis=0, prepend=prepend))
+        volatility = np.cumsum(abs_diff, axis=0)
+        vol_diff = volatility[window:] - volatility[: n - window]
+        er = change / (vol_diff + 1e-12)
+        fast_sc = 2.0 / 3.0
+        slow_sc = 2.0 / 31.0
+        smoothing = er * (fast_sc - slow_sc) + slow_sc
+        smoothing_sq = smoothing * smoothing
+        kama_arr = np.full_like(c, np.nan, dtype=float)
+        kama_arr[window - 1] = c[window - 1]
+        # Recursion is row-by-row but, for a panel, each column's recursion is
+        # independent of the others -- the loop below updates every column of
+        # row i from row i-1 in one vectorized step, not one Python call per
+        # symbol.
+        for i in range(window, n):
+            kama_arr[i] = kama_arr[i - 1] + smoothing_sq[i - window] * (c[i] - kama_arr[i - 1])
     return wrap_like(kama_arr, close)

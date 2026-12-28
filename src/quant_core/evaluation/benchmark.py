@@ -38,8 +38,10 @@ def _as_returns(benchmark_returns: pd.Series) -> pd.Series:
     which protects against a documented historical bug where alpha=-1.0
     resulted from accidentally passing price levels instead of returns.
     """
-    if len(benchmark_returns) > 0 and abs(benchmark_returns.iloc[0]) > 2:
-        return benchmark_returns.pct_change(fill_method=None).dropna()
+    if len(benchmark_returns) > 0:
+        first = benchmark_returns.iloc[0]
+        if pd.notna(first) and abs(float(first)) > 2:
+            return benchmark_returns.pct_change(fill_method=None).dropna()
     return benchmark_returns
 
 
@@ -82,7 +84,15 @@ def alpha_beta(
     covariance = float(np.mean(x_centered * y_centered))
     beta = covariance / var_x if var_x > 1e-24 else 0.0
     alpha_daily = float(np.mean(y_excess) - beta * np.mean(x_excess))
-    alpha_annual = (1.0 + alpha_daily) ** periods_per_year - 1.0
+    base = 1.0 + alpha_daily
+    if base == 0.0:
+        alpha_annual = -1.0
+    elif base < 0.0:
+        alpha_annual = float("nan")
+    elif not np.isfinite(base) or np.log(base) * periods_per_year >= 709.0:
+        alpha_annual = float("inf")
+    else:
+        alpha_annual = float(base**periods_per_year - 1.0)
     return alpha_annual, beta
 
 
@@ -204,6 +214,7 @@ def rolling_beta(
     """
     require_series(strategy_returns, "strategy_returns")
     require_series(benchmark_returns, "benchmark_returns")
+    require_positive_integer(window, "rolling_beta: window")
     common = strategy_returns.dropna().align(benchmark_returns.dropna(), join="inner")
     if len(common[0]) < window:
         return pd.Series(dtype=float)
@@ -226,9 +237,10 @@ def relative_drawdown(
     common = strategy_returns.dropna().align(benchmark_returns.dropna(), join="inner")
     if len(common[0]) < 2:
         return 0.0
-    strat_nav = (1.0 + common[0]).cumprod()
-    bench_nav = (1.0 + common[1]).cumprod()
-    rel_nav = strat_nav / bench_nav.replace(0, np.nan)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        strat_nav = (1.0 + common[0]).cumprod()
+        bench_nav = (1.0 + common[1]).cumprod()
+        rel_nav = strat_nav / bench_nav.replace(0, np.nan)
     peak = rel_nav.cummax()
     with np.errstate(divide="ignore", invalid="ignore"):
         dd = (peak - rel_nav) / peak
@@ -250,6 +262,7 @@ def ulcer_index(prices: pd.Series, *, window: int = 14) -> float:
     risk_drawdown.py::calculate_ulcer_index.
     """
     require_series(prices, "prices")
+    require_positive_integer(window, "ulcer_index: window")
     if prices.empty or len(prices) < 2:
         return 0.0
     dd_sq = _drawdown_from_prices(prices) ** 2
@@ -328,6 +341,13 @@ def tail_ratio(
     """
     require_series(returns, "returns")
     require_no_inf(returns.to_numpy(), "tail_ratio: returns")
+    require_finite(lower_percentile, name="tail_ratio: lower_percentile")
+    require_finite(upper_percentile, name="tail_ratio: upper_percentile")
+    if not (0.0 <= lower_percentile < upper_percentile <= 100.0):
+        raise ValueError(
+            f"tail_ratio: require 0 <= lower_percentile < upper_percentile <= 100, "
+            f"got ({lower_percentile}, {upper_percentile})"
+        )
     valid = returns.dropna()
     if len(valid) < 20:
         return 1.0

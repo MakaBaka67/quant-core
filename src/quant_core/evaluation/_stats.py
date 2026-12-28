@@ -158,11 +158,15 @@ def t_sf(x: np.ndarray | float, *, df: float) -> np.ndarray | float:
     x_arr = np.atleast_1d(np.asarray(x, dtype=float))
     out = np.empty_like(x_arr)
     for i, xv in enumerate(x_arr):
+        if np.isnan(xv):
+            out[i] = np.nan
+            continue
         if not np.isfinite(xv):
             out[i] = 0.0 if xv > 0 else 1.0
             continue
-        prob = 0.5 * _betainc(df / 2.0, 0.5, df / (df + xv * xv))
-        out[i] = prob if xv > 0 else 1.0 - prob
+        val = float(xv)
+        prob = 0.0 if abs(val) > 1e150 else 0.5 * _betainc(df / 2.0, 0.5, df / (df + val * val))
+        out[i] = prob if val > 0 else 1.0 - prob
     return float(out[0]) if np.isscalar(x) or np.ndim(x) == 0 else out
 
 

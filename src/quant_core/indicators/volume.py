@@ -6,7 +6,7 @@ import numpy as np
 
 from quant_core._panel import broadcast_column_reduction, full_like, reduce_any, wrap_like
 from quant_core._typing import Panel
-from quant_core._validate import require_aligned
+from quant_core._validate import require_aligned, require_positive_integer
 from quant_core.indicators.moving import ma
 
 
@@ -17,19 +17,21 @@ def obv(close: Panel, volume: Panel) -> Panel:
         raise ValueError("obv: volume contains negative values")
     if len(close) == 0:
         return full_like(close, np.nan)
-    direction = np.sign(close.diff())
-    # direction's row 0 is always NaN (diff of the first bar is undefined);
-    # override it to 0 so OBV still starts accumulating from day 1, but only
-    # where close itself has a real value on day 0.
-    first_row_valid = close.iloc[[0]].notna()
-    zero_or_nan = full_like(direction, 0.0).iloc[[0]].where(first_row_valid, other=np.nan)
-    direction.iloc[[0]] = zero_or_nan
-    return (volume * direction).cumsum()
+    with np.errstate(invalid="ignore", over="ignore"):
+        direction = np.sign(close.diff())
+        # direction's row 0 is always NaN (diff of the first bar is undefined);
+        # override it to 0 so OBV still starts accumulating from day 1, but only
+        # where close itself has a real value on day 0.
+        first_row_valid = close.iloc[[0]].notna()
+        zero_or_nan = full_like(direction, 0.0).iloc[[0]].where(first_row_valid, other=np.nan)
+        direction.iloc[[0]] = zero_or_nan
+        return (volume * direction).cumsum()
 
 
 def vwma(close: Panel, volume: Panel, *, window: int = 20) -> Panel:
     """Volume-Weighted Moving Average."""
     require_aligned(close, volume, names=("close", "volume"))
+    require_positive_integer(window, "vwma: window")
     pv = close * volume
     pv_sum = pv.rolling(window=window).sum()
     vol_sum = volume.rolling(window=window).sum()
@@ -41,6 +43,7 @@ def vwma(close: Panel, volume: Panel, *, window: int = 20) -> Panel:
 def mfi(high: Panel, low: Panel, close: Panel, volume: Panel, *, window: int = 14) -> Panel:
     """Money Flow Index in [0, 100]."""
     require_aligned(high, low, close, volume, names=("high", "low", "close", "volume"))
+    require_positive_integer(window, "mfi: window")
     tp = (high + low + close) / 3
     mf = tp * volume
     tp_prev = tp.shift(1)
@@ -57,6 +60,7 @@ def mfi(high: Panel, low: Panel, close: Panel, volume: Panel, *, window: int = 1
 def cmf(high: Panel, low: Panel, close: Panel, volume: Panel, *, window: int = 20) -> Panel:
     """Chaikin Money Flow."""
     require_aligned(high, low, close, volume, names=("high", "low", "close", "volume"))
+    require_positive_integer(window, "cmf: window")
     hl = (high - low).replace(0, np.nan)
     mfm = (((close - low) - (high - close)) / hl).clip(-1.0, 1.0)
     mfv = mfm * volume

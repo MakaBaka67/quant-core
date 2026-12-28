@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from quant_core._validate import require_same_index, require_series
+from quant_core._validate import require_non_negative_integer, require_same_index, require_series
 
 
 def vector_neut(y: pd.Series, x: pd.Series) -> pd.Series:
@@ -80,6 +80,7 @@ def group_zscore(series: pd.Series, *, group: pd.Series, ddof: int = 1) -> pd.Se
     """
     require_series(series, "series")
     require_series(group, "group")
+    require_non_negative_integer(ddof, "group_zscore: ddof")
     with np.errstate(invalid="ignore", divide="ignore"):
         return series.groupby(group).transform(
             lambda s: (s - s.mean()) / (s.std(ddof=ddof) + 1e-10)

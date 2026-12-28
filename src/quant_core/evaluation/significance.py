@@ -17,7 +17,12 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from quant_core._validate import require_no_inf
+from quant_core._validate import (
+    require_finite,
+    require_no_inf,
+    require_non_negative_integer,
+    require_positive_integer,
+)
 from quant_core.evaluation._stats import normal_cdf, normal_ppf, t_cdf
 
 
@@ -63,6 +68,8 @@ def newey_west_tstat(ic_series: pd.Series, *, maxlags: int | None = None) -> tup
         return 0.0, 1.0
     if maxlags is None:
         maxlags = int(np.ceil(n**0.25))
+    else:
+        require_non_negative_integer(maxlags, "newey_west_tstat: maxlags")
     maxlags = min(maxlags, n - 1)
 
     mean_ic = float(valid.mean())
@@ -285,6 +292,12 @@ def split_bootstrap_overfit_probability(
     in-sample degradation. It is a single-series heuristic, not the
     paper-defined CSCV Probability of Backtest Overfitting.
     """
+    require_finite(oos_ratio, name="split_bootstrap_overfit_probability: oos_ratio")
+    if not (0.0 < oos_ratio < 1.0):
+        raise ValueError(
+            f"split_bootstrap_overfit_probability: oos_ratio must be in (0, 1), got {oos_ratio}"
+        )
+    require_positive_integer(n_bootstrap, "split_bootstrap_overfit_probability: n_bootstrap")
     valid = ic_series.dropna()
     n = len(valid)
     if n < 30:

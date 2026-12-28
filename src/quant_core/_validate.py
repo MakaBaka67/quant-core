@@ -95,8 +95,19 @@ def apply_nan_policy(x: pd.Series, policy: str) -> pd.Series:
     raise ValueError(f"unknown nan_policy: {policy!r}")
 
 
+def _to_float_array(x: object) -> np.ndarray:
+    """Convert scalar, ndarray, Series, or DataFrame (including pandas nullable
+    dtypes containing ``pd.NA``) into a float64 ndarray with ``pd.NA`` mapped
+    to ``np.nan``."""
+    if isinstance(x, (pd.Series, pd.DataFrame)):
+        return x.to_numpy(dtype=float, na_value=np.nan)
+    if isinstance(x, np.ndarray) and x.dtype == object:
+        return np.where(pd.isna(x), np.nan, x).astype(float)
+    return np.asarray(x, dtype=float)
+
+
 def is_constant(x: np.ndarray | pd.Series, *, tol: float = 1e-12) -> bool:
-    arr = np.asarray(x, dtype=float)
+    arr = _to_float_array(x)
     valid = arr[~np.isnan(arr)]
     if valid.size == 0:
         return True
@@ -111,14 +122,14 @@ def require_finite(x: object, name: str = "x") -> None:
     into cash, positions, or an optimizer -- rather than each call site
     hand-rolling its own ``np.isnan``/``np.isinf`` check.
     """
-    arr = np.asarray(x, dtype=float)
+    arr = _to_float_array(x)
     if not np.all(np.isfinite(arr)):
         raise ValueError(f"{name} must be finite (no NaN/inf), got {x!r}")
 
 
 def require_no_inf(x: object, name: str = "x") -> None:
     """Reject infinity while allowing NaN for shape-preserving NaN policies."""
-    arr = np.asarray(x, dtype=float)
+    arr = _to_float_array(x)
     if np.any(np.isinf(arr)):
         raise ValueError(f"{name} must not contain inf, got {x!r}")
 
@@ -130,14 +141,14 @@ def require_positive(x: object, name: str = "x") -> None:
     so a plain ``if x <= 0: raise`` silently admits NaN -- this checks
     finiteness first so a NaN is caught rather than passed through.
     """
-    arr = np.asarray(x, dtype=float)
+    arr = _to_float_array(x)
     if not np.all(np.isfinite(arr)) or np.any(arr <= 0):
         raise ValueError(f"{name} must be finite and strictly positive, got {x!r}")
 
 
 def require_non_negative(x: object, name: str = "x") -> None:
     """Reject negative, NaN, or inf values (scalar or array-like)."""
-    arr = np.asarray(x, dtype=float)
+    arr = _to_float_array(x)
     if not np.all(np.isfinite(arr)) or np.any(arr < 0):
         raise ValueError(f"{name} must be finite and non-negative, got {x!r}")
 
