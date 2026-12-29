@@ -219,3 +219,27 @@ def test_brinson_fachler_2d() -> None:
     )
     rb = float(np.sum(bw * br))
     assert np.allclose(res_bf.allocation_by_group, ((pw - bw) * (br - rb)).mean(axis=0))
+
+
+def test_t_cdf_left_tail_symmetry_precision() -> None:
+    """t_cdf must avoid catastrophic cancellation in the far left tail."""
+    # Reference values verified against scipy.stats.t.cdf(x, df).
+    cases = [
+        (-10.0, 120.0, 8.569720587680498e-18),
+        (-8.0, 120.0, 4.416712831415013e-13),
+        (-10.0, 30.0, 2.2876257041148048e-11),
+        (-10.0, 12.0, 1.7906618438361874e-07),
+    ]
+    for x, df, expected in cases:
+        got_scalar = float(t_cdf(x, df=df))
+        assert got_scalar == pytest.approx(expected, rel=1e-12, abs=0.0)
+        assert got_scalar == pytest.approx(float(t_sf(-x, df=df)), rel=1e-15, abs=0.0)
+
+    xs = np.array([c[0] for c in cases] + [0.0, 10.0, np.nan, -np.inf, np.inf])
+    got_arr = np.asarray(t_cdf(xs, df=120.0), dtype=float)
+    assert got_arr[0] == pytest.approx(8.569720587680498e-18, rel=1e-12, abs=0.0)
+    assert got_arr[4] == pytest.approx(0.5, abs=1e-15)
+    assert got_arr[5] == pytest.approx(1.0, rel=1e-15)
+    assert np.isnan(got_arr[6])
+    assert got_arr[7] == 0.0
+    assert got_arr[8] == 1.0

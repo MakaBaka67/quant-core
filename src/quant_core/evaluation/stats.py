@@ -203,9 +203,23 @@ def t_sf(x: np.ndarray | float, *, df: float) -> np.ndarray | float:
 
 
 def t_cdf(x: np.ndarray | float, *, df: float) -> np.ndarray | float:
-    """Student-t CDF: ``P(T <= x)`` for ``T ~ t(df)``."""
-    result = 1.0 - np.asarray(t_sf(x, df=df), dtype=float)
-    return float(result) if np.isscalar(x) or np.ndim(x) == 0 else result
+    """Student-t CDF: ``P(T <= x)`` for ``T ~ t(df)``.
+
+    Uses symmetry ``P(T <= x) = P(T > -x) = t_sf(-x, df=df)`` for ``x < 0``
+    to avoid catastrophic cancellation from ``1 - t_sf(x)`` in the left tail.
+    """
+    arr = np.asarray(x, dtype=float)
+    is_scalar = np.isscalar(x) or np.ndim(x) == 0
+    neg = arr < 0.0
+    if is_scalar:
+        val = float(arr)
+        return float(t_sf(-val, df=df)) if val < 0.0 else float(1.0 - t_sf(val, df=df))
+    out = np.empty_like(arr, dtype=float)
+    if np.any(neg):
+        out[neg] = np.asarray(t_sf(-arr[neg], df=df), dtype=float)
+    if np.any(~neg):
+        out[~neg] = 1.0 - np.asarray(t_sf(arr[~neg], df=df), dtype=float)
+    return out
 
 
 def student_t_two_sided_pvalue(t_stat: float, *, df: float) -> float:

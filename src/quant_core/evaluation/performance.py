@@ -157,8 +157,8 @@ def sharpe_ratio(
     Parameters
     ----------
     risk_free : float
-        Annual risk-free rate, converted to a per-period rate by dividing
-        by ``periods_per_year``.
+        Annual risk-free rate, converted to a per-period rate via compounded
+        ``annual_risk_free_to_period_rate(risk_free, periods_per_year=...)``.
     method : {"arithmetic", "geometric"}
         "arithmetic" computes mean/std of per-period excess returns then
         annualizes the ratio by sqrt(periods_per_year) (matches
