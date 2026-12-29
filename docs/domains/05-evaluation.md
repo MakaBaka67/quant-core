@@ -2,7 +2,7 @@
 
 > 状态：基础绩效、IC 和部分统计候选已经实现，但尚未通过稳定 API 的完整验收。算术年化与
 > CAGR 已用参数区分；`ddof`、risk-free、forward return 和 B4 方法学仍需继续收敛。详见
-> [领域实现调研](../research/domain-implementation-survey.md#5-evaluation漂亮数字背后可能是不同公式)。
+> [领域实现调研](../research/domain-implementation-survey.md#5-evaluation)。
 
 ## 定义
 

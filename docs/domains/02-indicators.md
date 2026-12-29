@@ -3,14 +3,14 @@
 > 状态：64 个公开函数已实现（B5/B7/F3，[migration/catalog.yaml](../migration/catalog.yaml)
 > 逐函数记录来源、oracle 和 golden 锚点）。同名指标会因平滑、seed、lookback、warmup 和 NaN
 > 处理得到不同结果，已知的口径差异见
-> [领域实现调研](../research/domain-implementation-survey.md#2-indicators同名不一定同公式)。
+> [领域实现调研](../research/domain-implementation-survey.md#2-indicators)。
 >
 > 自 [factor-core-plan.md](../migration/factor-core-plan.md) 批次 F1 起，本模块全部函数
 > 接受 `pd.Series` **或**宽 (date x symbol) 面板（`_typing.Panel`），逐列独立计算——
 > `f(panel)[col] == f(panel[col])`，由
 > `tests/property/indicators/test_axis_polymorphism.py` 对全部函数强制执行。这不是"未来
 > 因子层的候选形态"，是已经落地的契约；因子构造原语见
-> [Factors](03-factors.md#因子构造原语)。
+> [Factors](03-factors.md)。
 
 ## 定义
 

@@ -31,6 +31,8 @@ def brinson_attribution(
     """Brinson performance attribution over ``(n_periods, n_groups)``
     weight/return matrices.
 
+    All four inputs must share the same ``(n_periods, n_groups)`` shape.
+
     Parameters
     ----------
     method : {"bhb", "bf"}
@@ -40,8 +42,6 @@ def brinson_attribution(
         ``allocation = (pw - bw) * (br - R_b)`` where ``R_b = sum(bw * br)``.
         In both conventions, ``selection = bw * (pr - br)`` and
         ``interaction = (pw - bw) * (pr - br)``.
-
-    All four inputs must share the same ``(n_periods, n_groups)`` shape.
 
     Raises
     ------

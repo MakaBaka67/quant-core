@@ -4,7 +4,7 @@
 > [factor-core-plan.md](../migration/factor-core-plan.md)）均已实现，共 40 个公开函数，
 > 逐函数来源/oracle/golden 锚点见 [migration/catalog.yaml](../migration/catalog.yaml)。
 > 本地项目对去极值、标准化、中性化和面板形状曾有不同语义，已知口径差异见
-> [领域实现调研](../research/domain-implementation-survey.md#3-factors关键是在哪个截面算)。
+> [领域实现调研](../research/domain-implementation-survey.md#3-factors)。
 > 其中 17 个（因子构造原语 + 报表期原语 + 组合原语，即 F2/F3/F4 新增部分）是轴多态的
 > （`_typing.Panel`：接受 `pd.Series` 或宽面板，逐列独立计算），与 [Indicators](02-indicators.md)
 > 同一契约；截面算子（`cross_section.py`/`neutralize.py`，6 个）按定义只接受宽面板；早于该

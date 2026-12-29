@@ -56,6 +56,9 @@ def historical_cvar(
     positive loss magnitude: the mean of all returns at or below the
     ``historical_var`` threshold.
 
+    See :func:`historical_var` for the ``level`` convention and why it has
+    a default here.
+
     Parameters
     ----------
     boundary_tolerance : float
@@ -63,9 +66,6 @@ def historical_cvar(
         (``values <= threshold + boundary_tolerance``) to prevent IEEE-754
         ties (e.g. ``1.0 - 0.95``) from dropping boundary observations.
         Defaults to ``0.0`` (matching v1.0.x).
-
-    See :func:`historical_var` for the ``level`` convention and why it has
-    a default here.
     """
     if boundary_tolerance < 0.0 or not np.isfinite(boundary_tolerance):
         raise ValueError(
