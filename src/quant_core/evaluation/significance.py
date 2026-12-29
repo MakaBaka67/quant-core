@@ -29,7 +29,6 @@ from quant_core.evaluation.stats import (
     normal_cdf,
     normal_ppf,
     student_t_two_sided_pvalue,
-    t_cdf,
 )
 from quant_core.exceptions import InsufficientData
 
@@ -51,7 +50,7 @@ def ic_significance(ic_series: pd.Series) -> tuple[float, float]:
         return (0.0, 1.0) if mean_ic == 0 else (np.inf if mean_ic > 0 else -np.inf, 0.0)
     se = std_ic / np.sqrt(n)
     t_stat = mean_ic / se
-    p_value = float(2.0 * (1.0 - t_cdf(abs(t_stat), df=n - 1)))
+    p_value = student_t_two_sided_pvalue(t_stat, df=n - 1)
     return float(t_stat), p_value
 
 
@@ -99,7 +98,7 @@ def newey_west_tstat(ic_series: pd.Series, *, maxlags: int | None = None) -> tup
     if se == 0:
         return 0.0, 1.0
     t_stat = mean_ic / se
-    p_value = float(2.0 * (1.0 - t_cdf(abs(t_stat), df=n - 1)))
+    p_value = student_t_two_sided_pvalue(t_stat, df=n - 1)
     return float(t_stat), p_value
 
 

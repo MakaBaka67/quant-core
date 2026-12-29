@@ -108,3 +108,18 @@ def test_disjoint_caps_keep_cash_and_relax_only_when_requested():
     np.testing.assert_allclose(project_capped_weights(w, group_caps=caps, infeasible="relax"), w)
     with pytest.raises(InfeasibleError):
         project_capped_weights(w, group_caps=caps, infeasible="raise")
+
+
+def test_mixed_lots_and_small_two_sided_probabilities():
+    from quant_core.evaluation.significance import ic_significance, newey_west_tstat
+    from quant_core.evaluation.stats import student_t_two_sided_pvalue
+    from quant_core.execution import net_trade_quantities
+
+    for sign in [1, -1]:
+        amounts = [sign * (2**53 + 1), -sign * 2**53, -sign * 0.5]
+        assert net_trade_quantities(amounts, asset_keys=["A"] * 3).net["A"] == sign * 0.5
+    series = pd.Series([0.0, 0.10] * 60)
+    for fn in (ic_significance, newey_west_tstat):
+        stat, prob = fn(series)
+        assert prob > 0
+        assert prob == pytest.approx(student_t_two_sided_pvalue(stat, df=119), abs=0.0)

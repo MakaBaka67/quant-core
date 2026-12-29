@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from numbers import Integral, Real
 
 import numpy as np
@@ -64,6 +65,12 @@ def net_trade_quantities(
         if exact:
             b, s = sum(buys[key]), sum(sells[key])
             net = b - s
+        elif any(isinstance(v, int) and v > 2**53 for v in buys[key] + sells[key]):
+            # Cancel large integer legs before rounding fractional lots to float.
+            exact_buy = sum(map(Fraction, buys[key]), Fraction())
+            exact_sell = sum(map(Fraction, sells[key]), Fraction())
+            b, s = float(exact_buy), float(exact_sell)
+            net = float(exact_buy - exact_sell)
         else:
             b, s = math.fsum(buys[key]), math.fsum(sells[key])
             net = math.fsum([*buys[key], *(-v for v in sells[key])])
