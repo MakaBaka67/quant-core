@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
-from quant_core._validate import require_non_negative_integer, require_unique_axis
+from quant_core._validate import axes_equal, require_non_negative_integer, require_unique_axis
 from quant_core.exceptions import AlignmentError
 
 
@@ -21,6 +21,16 @@ class LabelIntervals:
     available: pd.Series
     valid: pd.Series
     reason: pd.Series
+
+
+def _sample_axis(ids: pd.Index) -> pd.Index:
+    axis = pd.Index(ids, copy=True, tupleize_cols=False)
+    require_unique_axis(axis)
+    if pd.api.types.is_object_dtype(axis.dtype) and any(
+        isinstance(key, tuple) and any(pd.isna(v) for v in key) for key in axis
+    ):
+        raise ValueError("missing sample ID component")
+    return axis
 
 
 def label_intervals(
@@ -37,8 +47,7 @@ def label_intervals(
     Input sample IDs follow row order. Unknown endpoints use NaT. A valid
     interval may still be unavailable at the fit cutoff.
     """
-    ids = pd.Index(sample_id, copy=True, tupleize_cols=False)
-    require_unique_axis(ids)
+    ids = _sample_axis(sample_id)
     if not isinstance(allow_same_time_entry, bool):
         raise TypeError("explicit same-time flag required")
     times = (decision_at, entry_at, exit_at, label_known_at)
@@ -49,7 +58,7 @@ def label_intervals(
             or t.dtype != decision_at.dtype
         ):
             raise TypeError("require matching datetime series")
-        if len(t) != len(ids) or not t.index.equals(decision_at.index):
+        if len(t) != len(ids) or not axes_equal(t.index, decision_at.index):
             raise AlignmentError("timestamp rows differ")
     decision, start, end, known = (pd.Series(t.array.copy(), index=ids) for t in times)
     if decision.isna().any():
@@ -108,13 +117,14 @@ def purge_overlapping_labels(
     after exits. Sessions are normalized local dates in the same time zone.
     """
     a = intervals
-    train = pd.Index(train_ids, tupleize_cols=False)
-    test = pd.Index(test_ids, tupleize_cols=False)
+    train = _sample_axis(train_ids)
+    test = _sample_axis(test_ids)
+    # pandas numeric union can round distinct large integer IDs to the same float.
+    sample_keys = a.sample_id.astype(object)
     for group in (train, test):
-        require_unique_axis(group)
-        if not group.isin(a.sample_id).all():
+        if not group.astype(object).isin(sample_keys).all():
             raise ValueError("unknown sample")
-    if test.empty or train.isin(test).any():
+    if test.empty or train.astype(object).isin(test.astype(object)).any():
         raise ValueError("empty test or shared samples")
     require_non_negative_integer(post_embargo_sessions, "post_embargo_sessions")
     k = int(post_embargo_sessions)
@@ -146,6 +156,12 @@ def purge_overlapping_labels(
         # A late label and one that never arrives must be indistinguishable.
         available = a.available.reindex(train)
         known = (dec <= fit_as_of) & (available <= fit_as_of)
+        # Validate only endpoints already known at this cutoff. Looking at
+        # later realized fills here would contaminate the training decision.
+        eligible = train[(known & a.valid.reindex(train)).to_numpy()]
+        for ts in (a.start, a.end):
+            if not ts.reindex(eligible).dt.normalize().isin(sessions).all():
+                raise ValueError("unmapped session")
         why.loc[~known] = "unavailable"
         why.loc[known & ~a.valid.reindex(train)] = "invalid"
     elif mode == "retrospective":
@@ -158,7 +174,7 @@ def purge_overlapping_labels(
                 raise ValueError("unmapped session")
         if k:
             pos = sessions.get_indexer(hi.dt.normalize())
-            if np.any(pos + k >= len(sessions)):
+            if k >= len(sessions) or np.any(pos >= len(sessions) - k):
                 raise ValueError("missing embargo calendar")
             first_day = pd.Series(sessions.take(pos + 1))
             last_day = pd.Series(sessions.take(pos + k))

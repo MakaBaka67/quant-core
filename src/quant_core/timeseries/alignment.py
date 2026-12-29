@@ -8,6 +8,30 @@ import pandas as pd
 from quant_core._validate import require_dataframe
 
 
+def _missing_component(key: object) -> bool:
+    # pandas treats a tuple as one non-null value even if a field is missing.
+    if isinstance(key, tuple):
+        return any(_missing_component(part) for part in key)
+    return bool(pd.isna(key))
+
+
+def _incomplete_keys(keys: pd.Series) -> bool:
+    if keys.isna().any():
+        return True
+    if isinstance(keys.dtype, pd.CategoricalDtype):
+        keys = pd.Series(keys.cat.categories)
+    return pd.api.types.is_object_dtype(keys.dtype) and any(
+        isinstance(key, tuple) and _missing_component(key) for key in keys
+    )
+
+
+def _age_ticks(max_age: pd.Timedelta, unit: str) -> int:
+    # Python integer scaling also handles a seconds-wide Timedelta that is
+    # too large to first convert to nanoseconds.
+    ns = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
+    return int(max_age.asm8.view("i8")) * ns[max_age.unit] // ns[unit]
+
+
 def pit_asof_indexer(
     events: pd.DataFrame,
     queries: pd.DataFrame,
@@ -40,7 +64,7 @@ def pit_asof_indexer(
             raise ValueError(f"{name} requires distinct, unique key and time columns")
         if not pd.api.types.is_datetime64_any_dtype(frame[time].dtype):
             raise TypeError(f"{time} must contain datetime values")
-        if frame[by].isna().any() or frame[time].isna().any():
+        if _incomplete_keys(frame[by]) or frame[time].isna().any():
             raise ValueError(f"{name} contains missing keys or timestamps")
     if events[known_at].dtype != queries[as_of].dtype or events[by].dtype != queries[by].dtype:
         raise TypeError("key and timestamp dtypes must match, including time zone")
@@ -71,8 +95,7 @@ def pit_asof_indexer(
         current = queries[as_of].array[valid]
         age = current.asi8.astype(np.uint64) - prior.asi8.astype(np.uint64)
         # Compare in native ticks, even for dates outside datetime64[ns].
-        ns = {"s": 10**9, "ms": 10**6, "us": 10**3, "ns": 1}
-        limit = int(max_age.asm8.view("i8")) * ns[max_age.unit] // ns[current.unit]
+        limit = _age_ticks(max_age, current.unit)
         if limit < np.iinfo(np.uint64).max:
             positions.iloc[np.flatnonzero(valid)[age > np.uint64(limit)]] = pd.NA
     return positions

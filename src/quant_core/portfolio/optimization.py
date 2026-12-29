@@ -70,10 +70,17 @@ linear constraints the way a QP solver does.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 from quant_core._results import OptimizationResult
-from quant_core._validate import require_finite, require_symmetric_psd
-from quant_core.exceptions import InfeasibleError, NumericalError
+from quant_core._validate import (
+    axes_equal,
+    require_finite,
+    require_real_numeric,
+    require_symmetric_psd,
+    require_unique_axis,
+)
+from quant_core.exceptions import AlignmentError, InfeasibleError, NumericalError
 
 _SOLVER_HINT = "install with: pip install 'quant-core[solver]'"
 
@@ -714,6 +721,47 @@ def minimum_cvar_weights(
     """
     from quant_core.risk.tail import _tail_mass, scenario_expected_shortfall
 
+    require_real_numeric(scenario_returns, "scenario_returns")
+    # An unlabeled array is positional. If callers supply labeled constraints,
+    # never discard a conflicting asset order by converting to NumPy first.
+    if isinstance(scenario_returns, pd.DataFrame):
+        assets = scenario_returns.columns
+        require_unique_axis(assets)
+        for labeled in (group_membership, exposure_matrix, previous_weights, max_weights):
+            if isinstance(labeled, (pd.Series, pd.DataFrame)) and not axes_equal(
+                labeled.index, assets
+            ):
+                raise AlignmentError("constraint rows must match scenario asset columns")
+    require_real_numeric(weight_bounds, "weight_bounds")
+    for value, name in [
+        (previous_weights, "previous_weights"),
+        (max_weights, "max_weights"),
+        (turnover_limit, "turnover_limit"),
+    ]:
+        if value is not None:
+            require_real_numeric(value, name)
+    if turnover_limit is not None and np.ndim(turnover_limit):
+        raise ValueError("turnover_limit must be scalar")
+    if group_membership is not None:
+        # Avoid collapsing distinct group IDs such as 1 and "1".
+        group_membership = np.asarray(group_membership, dtype=object)
+        if pd.isna(group_membership).any():
+            raise ValueError("missing group membership")
+    if group_bounds is not None:
+        for limits in group_bounds.values():
+            require_real_numeric(limits, "group_bounds")
+    if exposure_bounds is not None:
+        for factor, limits in exposure_bounds.items():
+            require_real_numeric(limits, "exposure_bounds")
+            if isinstance(factor, (bool, np.bool_)) or not isinstance(factor, (int, np.integer)):
+                raise TypeError("exposure_bounds requires integer factor indices")
+    if isinstance(exposure_matrix, pd.DataFrame):
+        require_unique_axis(exposure_matrix.columns)
+        for _, column in exposure_matrix.items():
+            if not pd.api.types.is_bool_dtype(column):
+                require_real_numeric(column, "exposure_matrix")
+    elif exposure_matrix is not None and np.asarray(exposure_matrix).dtype.kind != "b":
+        require_real_numeric(exposure_matrix, "exposure_matrix")
     r = np.asarray(scenario_returns, dtype=float)
     if r.ndim != 2 or not r.size:
         raise ValueError("scenario_returns must be a nonempty matrix")

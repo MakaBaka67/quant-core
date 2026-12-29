@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from math import fsum
+
 import numpy as np
 import pandas as pd
 
 from quant_core._validate import (
     require_finite,
     require_non_negative,
+    require_real_numeric,
     require_same_index,
     require_series,
 )
@@ -19,6 +22,7 @@ def _weights(x: pd.Series) -> pd.Series:
         x.index.get_level_values(i).hasnans for i in range(x.index.nlevels)
     ):
         raise ValueError("weights require unique, nonmissing asset labels")
+    require_real_numeric(x, "weights")
     require_non_negative(x, "weights")
     w = x.astype(float)
     # Compare full asset keys; pandas otherwise joins MultiIndex on shared level names.
@@ -45,8 +49,10 @@ def weight_overlap(left: pd.Series, right: pd.Series) -> float:
 
     Missing labels mean zero; explicit missing weights are invalid.
     """
-    a, b = _weights(left).align(_weights(right), join="outer", fill_value=0.0)
-    return float(np.minimum(a.to_numpy(), b.to_numpy()).sum())
+    # pandas outer joins can coerce mixed integer and floating identifiers
+    # to float64, spuriously merging distinct security IDs above 2**53.
+    a, b = _weights(left).to_dict(), _weights(right).to_dict()
+    return fsum(min(amount, b.get(key, 0.0)) for key, amount in a.items())
 
 
 def active_share(weights: pd.Series, benchmark: pd.Series) -> float:
@@ -54,8 +60,8 @@ def active_share(weights: pd.Series, benchmark: pd.Series) -> float:
 
     Missing labels mean zero; explicit missing weights are invalid.
     """
-    a, b = _weights(weights).align(_weights(benchmark), join="outer", fill_value=0.0)
-    return float((a - b).abs().sum() / 2)
+    a, b = _weights(weights).to_dict(), _weights(benchmark).to_dict()
+    return fsum(abs(a.get(key, 0.0) - b.get(key, 0.0)) for key in a.keys() | b.keys()) / 2
 
 
 def drift_weights(weights: pd.Series, returns: pd.Series) -> pd.Series:
@@ -67,6 +73,7 @@ def drift_weights(weights: pd.Series, returns: pd.Series) -> pd.Series:
     w = _weights(weights).set_axis(weights.index)
     require_series(returns, "returns")
     require_same_index(w, returns, a_name="weights", b_name="returns")
+    require_real_numeric(returns, "returns")
     require_finite(returns, "returns")
     if (returns < -1).any():
         raise ValueError("simple returns cannot be below -1")

@@ -1,6 +1,6 @@
 # quant-core
 
-**Development branch · 3.0.0a1** — 300 numerical functions. See the [alpha scope and validation report](docs/v3/alpha.md). Published installation examples below remain pinned to the stable release.
+**Main · 3.0.0a1 (unreleased, API frozen)** — 300 numerical functions. See the [alpha scope and validation report](docs/v3/alpha.md). Published installation examples below remain pinned to the stable release.
 
 **v2.0.0 is feature-frozen.** Maintenance covers bugs, numerical or memory issues and compatibility. Review the [four numerical changes](CHANGELOG.md) before upgrading. Pin `v1.1.0` for historical comparisons.
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from math import fsum
+
 import numpy as np
 
-from quant_core._validate import require_finite
+from quant_core._validate import require_finite, require_real_numeric
 
 
 def _tail_mass(n: int, level: float) -> float:
@@ -22,6 +24,7 @@ def scenario_expected_shortfall(returns: np.ndarray, *, level: float) -> float:
     historical_cvar, ties do not enlarge the tail. All gains give negative
     risk. Uses the same convention as minimum_cvar_weights.
     """
+    require_real_numeric(returns, "returns")
     r = np.asarray(returns, dtype=float)
     if r.ndim != 1 or not r.size:
         raise ValueError("returns must be a nonempty vector")
@@ -29,7 +32,15 @@ def scenario_expected_shortfall(returns: np.ndarray, *, level: float) -> float:
     mass = _tail_mass(r.size, level)
     k = int(mass)
     losses = -np.partition(r, min(k, len(r) - 1))
-    total = float((losses[:k] / mass).sum())
-    if k < len(r):
-        total += float(losses[k]) * ((mass - k) / mass)
-    return total
+    # Normalizing before summation avoids overflow for finite, large losses
+    # and prevents tiny losses from underflowing upon division by tail mass.
+    fraction = mass - k
+    selected = losses[: k + int(fraction > 0)]
+    scale = float(np.max(np.abs(selected)))
+    if not scale:
+        return 0.0
+    normalized = selected / scale
+    if fraction:
+        normalized[-1] *= fraction
+    mean = fsum(normalized) / mass
+    return min(1.0, max(-1.0, mean)) * scale

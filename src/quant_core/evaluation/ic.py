@@ -19,7 +19,12 @@ import numpy as np
 import pandas as pd
 
 from quant_core._results import ICSummary
-from quant_core._validate import require_dataframe, require_no_inf, require_positive_integer
+from quant_core._validate import (
+    require_dataframe,
+    require_no_inf,
+    require_positive_integer,
+    require_unique_axis,
+)
 
 
 def _fast_row_rank(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
@@ -54,34 +59,86 @@ def _fast_row_rank(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return ranks
 
 
+def _center_rows(
+    x: np.ndarray,
+    valid: np.ndarray,
+    counts: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return centered values, mean, norm and unit multiplier for each row.
+
+    Extreme rows are divided by a power of two before squaring. Center
+    around a valid observation first so a constant always has zero spread,
+    even in a wide strided array. Keep thresholds in the original units.
+    """
+    clean = np.where(valid, x, 0.0)
+    magnitude = np.maximum(clean.max(axis=1, initial=0.0), -clean.min(axis=1, initial=0.0))
+    extreme = ((magnitude > 1e120) | (magnitude < 1e-120)) & (magnitude > 0)
+    scale = np.ones(len(x))
+    if extreme.any():
+        exponent = np.frexp(magnitude[extreme])[1] - 1
+        scale[extreme] = np.ldexp(1.0, exponent)
+        clean[extreme] /= scale[extreme, None]
+    safe_n = np.maximum(counts, 1)
+    # Shift only where offset dominates. Avoid losing tiny central values
+    # to subtraction of an extreme outlier on well-conditioned rows.
+    mean = clean.sum(axis=1) / safe_n
+    shifted = np.where(valid, clean - mean[:, None], 0.0)
+    norm = np.sqrt(np.einsum("ij,ij->i", shifted, shifted))
+    sensitive = (norm <= 1e-6 * np.abs(mean) * np.sqrt(safe_n)) & (mean != 0)
+    if sensitive.any():
+        mask = valid[sensitive]
+        delta = clean[sensitive]
+        origin = delta[np.arange(len(delta)), mask.argmax(axis=1)]
+        delta -= origin[:, None]
+        delta[~mask] = 0.0
+        offset = delta.sum(axis=1) / safe_n[sensitive]
+        mean[sensitive] = origin + offset
+        delta -= offset[:, None]
+        delta[~mask] = 0.0
+        shifted[sensitive] = delta
+        norm[sensitive] = np.sqrt(np.einsum("ij,ij->i", delta, delta))
+    return shifted, mean, norm, scale
+
+
 def _vectorized_row_corr(
-    a: np.ndarray, b: np.ndarray, valid: np.ndarray, min_observations: int
+    a: np.ndarray,
+    b: np.ndarray,
+    valid: np.ndarray,
+    min_observations: int,
+    *,
+    relative_tol: float | None = None,
 ) -> np.ndarray:
-    """Vectorized row-wise Pearson correlation over jointly-valid entries."""
+    """Use an absolute floor for the original DataFrame API, relative for masked Pearson."""
     counts = valid.sum(axis=1)
-    enough = counts >= min_observations
-    safe_n = np.where(enough, counts, 1)
+    ok = counts >= max(2, min_observations)
+    with np.errstate(invalid="ignore", over="ignore", under="ignore"):
+        da, ma, na, sa = _center_rows(a, valid, counts)
+        db, mb, nb, sb = _center_rows(b, valid, counts)
+        root = np.sqrt(np.maximum(counts, 1))
+        if relative_tol is None:
+            ok &= (na / root * sa >= 1e-15) & (nb / root * sb >= 1e-15)
+        else:
+            ok &= na / root * sa > relative_tol * np.maximum(1.0, np.abs(ma) * sa)
+            ok &= nb / root * sb > relative_tol * np.maximum(1.0, np.abs(mb) * sb)
+        cov = np.einsum("ij,ij->i", da, db)
+        corr = np.divide(cov, na * nb, out=np.full(len(a), np.nan), where=ok)
+    return np.where(np.isfinite(corr), np.clip(corr, -1.0, 1.0), np.nan)
 
-    a_clean = np.where(valid, a, 0.0)
-    b_clean = np.where(valid, b, 0.0)
 
-    with np.errstate(invalid="ignore", over="ignore"):
-        mean_a = a_clean.sum(axis=1) / safe_n
-        mean_b = b_clean.sum(axis=1) / safe_n
-
-        da = np.where(valid, a_clean - mean_a[:, None], 0.0)
-        db = np.where(valid, b_clean - mean_b[:, None], 0.0)
-
-        var_a = np.einsum("ij,ij->i", da, da) / safe_n
-        var_b = np.einsum("ij,ij->i", db, db) / safe_n
-        std_a = np.sqrt(np.maximum(var_a, 0.0))
-        std_b = np.sqrt(np.maximum(var_b, 0.0))
-        cov = np.einsum("ij,ij->i", da, db) / safe_n
-
-        non_degenerate = enough & (std_a >= 1e-15) & (std_b >= 1e-15)
-        denom = np.where(non_degenerate, std_a * std_b, 1.0)
-        corr = np.where(non_degenerate, cov / denom, np.nan)
-    return np.where(np.isfinite(corr), corr, np.nan)
+def _common_positions(left: pd.Index, right: pd.Index) -> tuple[np.ndarray, np.ndarray]:
+    """Match full labels without converting distinct integer IDs to float."""
+    require_unique_axis(left)
+    require_unique_axis(right)
+    if (
+        left.dtype != right.dtype
+        or isinstance(left, pd.MultiIndex)
+        or isinstance(right, pd.MultiIndex)
+    ):
+        left = left.to_flat_index().astype(object)
+        right = right.to_flat_index().astype(object)
+    positions = right.get_indexer(left)
+    keep = np.flatnonzero(positions >= 0)
+    return keep, positions[keep]
 
 
 def cross_sectional_ic(
@@ -97,7 +154,8 @@ def cross_sectional_ic(
     ----------
     factor, forward_returns : pd.DataFrame
         Wide panels (date x symbol). Aligned on their common dates and
-        symbols; symbols/dates present in only one panel are dropped.
+        symbols. Labels must be unique and nonmissing. Symbols/dates present
+        in only one panel are dropped.
     method : {"rank", "pearson"}
         "rank" (default) computes Spearman rank correlation per date.
         "pearson" computes raw Pearson correlation.
@@ -120,13 +178,14 @@ def cross_sectional_ic(
             f"cross_sectional_ic: unknown method {method!r}, expected 'rank' or 'pearson'"
         )
 
-    common_dates = factor.index.intersection(forward_returns.index)
-    common_symbols = factor.columns.intersection(forward_returns.columns)
-    if len(common_dates) == 0 or len(common_symbols) == 0:
+    dates, return_dates = _common_positions(factor.index, forward_returns.index)
+    symbols, return_symbols = _common_positions(factor.columns, forward_returns.columns)
+    if len(dates) == 0 or len(symbols) == 0:
         return pd.Series(dtype=float)
 
-    f_arr = factor.loc[common_dates, common_symbols].to_numpy(dtype=float, copy=False)
-    r_arr = forward_returns.loc[common_dates, common_symbols].to_numpy(dtype=float, copy=False)
+    common_dates = factor.index.take(dates)
+    f_arr = factor.iloc[dates, symbols].to_numpy(dtype=float, copy=False)
+    r_arr = forward_returns.iloc[return_dates, return_symbols].to_numpy(dtype=float, copy=False)
     valid = (~np.isnan(f_arr)) & (~np.isnan(r_arr))
 
     if method == "rank":
@@ -221,19 +280,10 @@ def ic_summary(ic_series: pd.Series) -> ICSummary:
 def _is_constant_rows(arr: np.ndarray, valid: np.ndarray, *, tol: float = 1e-15) -> np.ndarray:
     """Scale-invariant constant-row check: ``std <= tol * max(1, |mean|)``."""
     counts = valid.sum(axis=1)
-    safe_n = np.where(counts > 0, counts, 1)
-    clean = np.where(valid, arr, 0.0)
-    mean = clean.sum(axis=1) / safe_n
-    diff = np.where(valid, clean - mean[:, None], 0.0)
-    var = np.einsum("ij,ij->i", diff, diff) / safe_n
-    std = np.sqrt(np.maximum(var, 0.0))
-    # Summing a non-representable repeated fraction down a strided panel
-    # can move the mean several ulps even when all observations are identical.
-    if not arr.shape[1]:
-        return np.ones(arr.shape[0], dtype=bool)
-    first = arr[np.arange(len(arr)), valid.argmax(axis=1)]
-    exact = np.all((arr == first[:, None]) | ~valid, axis=1)
-    return (counts < 2) | exact | (std <= tol * np.maximum(1.0, np.abs(mean)))
+    _, mean, norm, scale = _center_rows(arr, valid, counts)
+    with np.errstate(over="ignore", under="ignore"):
+        std = norm / np.sqrt(np.maximum(counts, 1)) * scale
+        return (counts < 2) | (std <= tol * np.maximum(1.0, np.abs(mean) * scale))
 
 
 def _exact_rank_times_two_2d(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
@@ -302,10 +352,18 @@ def masked_cross_sectional_ic(
         raise ValueError(
             f"masked_cross_sectional_ic: unknown method {method!r}, expected 'rank' or 'pearson'"
         )
+    require_positive_integer(min_observations, "min_observations")
     if min_observations < 2:
         raise ValueError(
             f"masked_cross_sectional_ic: min_observations must be >= 2, got {min_observations}"
         )
+    if (
+        not isinstance(constant_tol, (int, float, np.integer, np.floating))
+        or not np.isfinite(constant_tol)
+        or constant_tol < 0
+        or isinstance(constant_tol, bool)
+    ):
+        raise ValueError("constant_tol must be nonnegative and finite")
     f_arr = np.asarray(factor, dtype=np.float64)
     r_arr = np.asarray(forward_returns, dtype=np.float64)
     if f_arr.ndim != 2 or f_arr.shape != r_arr.shape:
@@ -325,17 +383,17 @@ def masked_cross_sectional_ic(
     if n_rows == 0:
         return np.array([], dtype=np.float64)
 
+    if method == "pearson":
+        return _vectorized_row_corr(
+            f_arr, r_arr, valid, min_observations, relative_tol=constant_tol
+        )
     counts = valid.sum(axis=1)
     const_f = _is_constant_rows(f_arr, valid, tol=constant_tol)
     const_r = _is_constant_rows(r_arr, valid, tol=constant_tol)
     active = (counts >= min_observations) & (~const_f) & (~const_r)
 
-    if method == "rank":
-        f_work = _exact_rank_times_two_2d(f_arr, valid).astype(np.float64)
-        r_work = _exact_rank_times_two_2d(r_arr, valid).astype(np.float64)
-    else:
-        f_work = f_arr
-        r_work = r_arr
+    f_work = _exact_rank_times_two_2d(f_arr, valid).astype(np.float64)
+    r_work = _exact_rank_times_two_2d(r_arr, valid).astype(np.float64)
 
     safe_n = np.where(active, counts, 1)
     fa = np.where(valid, f_work, 0.0)
@@ -371,6 +429,13 @@ def cross_sectional_quantile_groups(
         raise ValueError(
             f"cross_sectional_quantile_groups: n_groups must be an int >= 2, got {n_groups!r}"
         )
+    if (
+        not isinstance(constant_tol, (int, float, np.integer, np.floating))
+        or not np.isfinite(constant_tol)
+        or constant_tol < 0
+        or isinstance(constant_tol, bool)
+    ):
+        raise ValueError("constant_tol must be nonnegative and finite")
     arr = np.asarray(values, dtype=np.float64)
     if arr.ndim != 2:
         raise ValueError(

@@ -9,8 +9,10 @@ from quant_core._validate import (
     require_dataframe,
     require_finite,
     require_positive,
+    require_real_numeric,
     require_same_index,
     require_series,
+    require_unique_axis,
 )
 
 
@@ -30,8 +32,13 @@ def cross_sectional_wls(
     require_dataframe(exposures, "exposures")
     require_same_index(returns, exposures, a_name="returns", b_name="exposures")
     require_same_index(returns, weights, a_name="returns", b_name="weights")
-    if exposures.empty or not exposures.index.is_unique or not exposures.columns.is_unique:
+    require_unique_axis(exposures.index)
+    require_unique_axis(exposures.columns)
+    if exposures.empty:
         raise ValueError("require a nonempty design with unique assets and factors")
+    require_real_numeric(exposures, "exposures")
+    require_real_numeric(returns, "returns")
+    require_real_numeric(weights, "weights")
     require_finite(exposures, "exposures")
     require_finite(returns, "returns")
     require_positive(weights, "weights")

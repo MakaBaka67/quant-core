@@ -19,8 +19,19 @@ here is an interface or implementation change and carries no such warning.
 ### Numerical semantics (major)
 
 - Exact constant rows on wide strided arrays now return group zero and
-  undefined masked IC. Accumulated mean error previously created spurious
-  groups and finite correlations. Re-evaluate from the first impacted date.
+  undefined IC for both the DataFrame and masked APIs. Accumulated mean
+  error previously created spurious groups and finite correlations.
+  DataFrame IC requires unique, nonmissing labels and intersects exact
+  identifiers. Re-evaluate from the first impacted date.
+- Pearson IC now scales extreme values before computing centered norms.
+  Recheck previously zero or missing correlations on high-magnitude panels.
+  The masked IC and quantile APIs require a finite nonnegative tolerance.
+- The 3.0 preview also fixes near-singular constrained fits, group means,
+  tail losses, tiny IC dispersion, long elapsed times and mixed lot sizes.
+  Rerun affected comparisons. Verify asset and sample identifiers before
+  upgrading. Distinct integer and floating labels that collapse in a float64
+  comparison can now raise alignment errors. Supply finite real-valued inputs
+  to the new numerical APIs and explicit, complete constraint labels.
 - Retain the post-v2.0.0 left-tail correction for negative Student t inputs.
   For example, t=-10 with 120 degrees of freedom yields approximately
   8.57e-18 instead of zero. Recheck tail decisions when upgrading.

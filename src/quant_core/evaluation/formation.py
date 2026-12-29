@@ -16,8 +16,8 @@ from quant_core._validate import (
     require_non_negative_integer,
     require_positive,
     require_positive_integer,
+    require_real_numeric,
     require_series,
-    require_unique_axis,
 )
 from quant_core.evaluation.diagnostics import _labels, _panel
 from quant_core.exceptions import NumericalError
@@ -51,8 +51,6 @@ def weighted_group_returns(
     labels = _labels(groups, n_groups)
     r = _panel(returns)
     w = _panel(formation_weights)
-    require_unique_axis(groups.index)
-    require_unique_axis(groups.columns)
     require_aligned(groups, returns, formation_weights)
     require_non_negative(w)
     require_positive_integer(min_observations, "min_observations")
@@ -118,6 +116,7 @@ def ic_half_life(
     fill missing lags. Interpolation is linear between adjacent observations.
     """
     require_series(ic_by_lag)
+    require_real_numeric(ic_by_lag)
     if (
         isinstance(direction, (bool, np.bool_))
         or direction not in (-1, 1)
@@ -163,6 +162,7 @@ def annualized_ic_ir(
     or standard deviation at or below the caller's absolute tolerance.
     """
     require_series(ic)
+    require_real_numeric(ic)
     require_no_inf(ic)
     if any(
         not np.isscalar(z) or isinstance(z, (bool, str, np.bool_))
@@ -178,7 +178,19 @@ def annualized_ic_ir(
     x = ic.dropna().to_numpy(dtype=float)
     if len(x) < min_observations or len(x) <= ddof or np.all(x == x[0]):
         return math.nan
-    std = float(x.std(ddof=int(ddof)))
-    if std <= zero_tolerance:
-        return math.nan
-    return float(x.mean() / std * math.sqrt(periods_per_year))
+    # Center before scaling to retain adjacent floating-point differences
+    # and avoid squaring tiny values directly in the variance.
+    with np.errstate(over="raise", invalid="raise"):
+        try:
+            shifted = x - x[0]
+            scale = float(np.max(np.abs(shifted)))
+            relative = float((shifted / scale).std(ddof=int(ddof)))
+            if scale * relative <= zero_tolerance:
+                return math.nan
+            mean = math.fsum(x) / len(x)
+            answer = mean / scale / relative * math.sqrt(periods_per_year)
+        except (FloatingPointError, OverflowError) as exc:
+            raise NumericalError("unstable ICIR") from exc
+    if not math.isfinite(answer):
+        raise NumericalError("non-finite ICIR")
+    return answer

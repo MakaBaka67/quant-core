@@ -10,10 +10,12 @@ import numpy as np
 import pandas as pd
 
 from quant_core._validate import (
+    axes_equal,
     require_dataframe,
     require_finite,
     require_no_inf,
     require_non_negative,
+    require_real_numeric,
     require_same_index,
     require_series,
     require_unique_axis,
@@ -43,6 +45,8 @@ def lookthrough_weights(
     require_unique_axis(budgets.index)
     require_unique_axis(constituents.columns)
     require_same_index(budgets, constituents)
+    require_real_numeric(budgets, "budgets")
+    require_real_numeric(constituents, "constituents")
     require_non_negative(budgets)
     require_no_inf(constituents)
     unknown = constituents.isna()
@@ -80,11 +84,12 @@ def _require_scalar(value: float) -> None:
 
 def _bound(value: float | pd.Series, axis: pd.Index) -> np.ndarray:
     if isinstance(value, pd.Series):
-        if not value.index.equals(axis):
+        if not axes_equal(value.index, axis):
             raise AlignmentError("bound axis mismatch")
-    elif not np.isscalar(value) or isinstance(value, (str, bool)):
-        raise TypeError("provide a scalar or labeled series")
-    require_finite(value)
+        require_real_numeric(value, "bound")
+        require_finite(value)
+    else:
+        _require_scalar(value)
     return np.asarray(value, dtype=float)
 
 
@@ -110,6 +115,7 @@ def constraint_residuals(
     """
     require_series(weights)
     require_unique_axis(weights.index)
+    require_real_numeric(weights, "weights")
     require_finite(weights)
     _require_scalar(budget)
     w = weights.astype(float)
@@ -134,11 +140,15 @@ def constraint_residuals(
         require_dataframe(exposure_bounds)
         require_same_index(weights, exposure_matrix)
         require_unique_axis(exposure_matrix.columns)
-        if not exposure_bounds.index.equals(exposure_matrix.columns) or list(
+        if not axes_equal(exposure_bounds.index, exposure_matrix.columns) or list(
             exposure_bounds.columns
         ) != ["lower", "upper"]:
             raise AlignmentError("expected lower and upper for each exposure in column order")
+        for _, column in exposure_matrix.items():
+            if not pd.api.types.is_bool_dtype(column):
+                require_real_numeric(column, "exposure_matrix")
         require_finite(exposure_matrix)
+        require_real_numeric(exposure_bounds, "exposure_bounds")
         require_finite(exposure_bounds)
         amounts = x @ exposure_matrix.to_numpy(dtype=float)
         bounds = exposure_bounds.to_numpy(dtype=float)
@@ -152,6 +162,7 @@ def constraint_residuals(
     if previous_weights is not None and turnover_limit is not None:
         require_series(previous_weights)
         require_same_index(weights, previous_weights)
+        require_real_numeric(previous_weights, "previous_weights")
         require_finite(previous_weights)
         _require_scalar(turnover_limit)
         require_non_negative(turnover_limit)
@@ -164,10 +175,16 @@ def constraint_residuals(
     if frozen_weights is not None:
         require_series(frozen_weights)
         require_unique_axis(frozen_weights.index)
+        require_real_numeric(frozen_weights, "frozen_weights")
         require_finite(frozen_weights)
-        if not frozen_weights.index.isin(index).all():
+        positions = (
+            index.to_flat_index()
+            .astype(object)
+            .get_indexer(frozen_weights.index.to_flat_index().astype(object))
+        )
+        if (positions < 0).any():
             raise AlignmentError("unknown frozen asset")
-        frozen = w.reindex(frozen_weights.index) - frozen_weights.astype(float)
+        frozen = w.take(positions).set_axis(frozen_weights.index) - frozen_weights.astype(float)
     error = fsum(x) - budget
     for part in (error, low, high, exposure, turnover, absolute, frozen):
         if part is not None and not np.isfinite(np.asarray(part)).all():

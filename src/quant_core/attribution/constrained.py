@@ -8,10 +8,12 @@ import numpy as np
 import pandas as pd
 
 from quant_core._validate import (
+    axes_equal,
     require_dataframe,
     require_finite,
     require_non_negative,
     require_positive,
+    require_real_numeric,
     require_same_index,
     require_series,
     require_unique_axis,
@@ -32,11 +34,13 @@ class FactorFit:
     constraint_error: pd.Series
 
 
-def _svd(a: np.ndarray, rtol: float, projection_noise: float = 0.0):
+def _svd(a: np.ndarray, rtol: float):
     # Need all right singular vectors of a wide constraint matrix, never an n x n
     # left factor for a tall asset design.
     u, s, vh = np.linalg.svd(a, full_matrices=a.shape[0] < a.shape[1])
-    rank = int(np.count_nonzero(s > max(s[0] * rtol, projection_noise))) if s.size else 0
+    if not np.isfinite(s).all():
+        raise NumericalError("singular values overflowed")
+    rank = int(np.count_nonzero(s > s[0] * rtol)) if s.size else 0
     return u[:, :rank], s[:rank], vh[:rank].T, vh[rank:].T
 
 
@@ -67,9 +71,17 @@ def constrained_factor_returns(
     for v in (y, weights):
         require_series(v)
         require_same_index(X, v)
+    require_real_numeric(y, "returns")
+    require_real_numeric(weights, "weights")
+    require_real_numeric(X, "exposures")
     require_finite(y)
     require_positive(weights)
     require_finite(X)
+    for scalar in (ridge, rank_rtol, feasibility_atol):
+        if not isinstance(scalar, (int, float, np.integer, np.floating)) or isinstance(
+            scalar, bool
+        ):
+            raise TypeError("ridge and tolerances must be real scalars")
     require_non_negative([ridge, rank_rtol, feasibility_atol])
     if rank_rtol >= 1:
         raise ValueError("rank_rtol must be below 1")
@@ -84,16 +96,20 @@ def constrained_factor_returns(
     require_series(equality_target)
     require_unique_axis(equality_matrix.index)
     require_same_index(equality_matrix, equality_target)
-    if not X.columns.equals(equality_matrix.columns):
+    if not axes_equal(X.columns, equality_matrix.columns):
         raise AlignmentError("constraint factors differ")
     mask = np.ones(p)
     if penalty_mask is not None:
         require_series(penalty_mask)
-        if not X.columns.equals(penalty_mask.index):
+        if not axes_equal(X.columns, penalty_mask.index):
             raise AlignmentError("penalty factors differ")
+        if not pd.api.types.is_bool_dtype(penalty_mask.dtype):
+            require_real_numeric(penalty_mask, "penalty_mask")
         mask = penalty_mask.to_numpy(dtype=float)
         if not np.isin(mask, [0, 1]).all():
             raise ValueError("penalty mask must be binary")
+    require_real_numeric(equality_matrix, "equality_matrix")
+    require_real_numeric(equality_target, "equality_target")
     C = equality_matrix.to_numpy(dtype=float)
     d = equality_target.to_numpy(dtype=float)
     require_finite(C)
@@ -106,30 +122,37 @@ def constrained_factor_returns(
             base = v @ ((u.T @ d) / s)
             if np.any(np.abs(C @ base - d) > feasibility_atol):
                 # A discarded small singular direction may still admit an exact solution.
-                check = np.linalg.lstsq(C, d, rcond=None)[0]
-                if np.all(np.abs(C @ check - d) <= feasibility_atol):
-                    raise NumericalError("constraint rank tolerance excludes a feasible solution")
+                check, _, check_rank, _ = np.linalg.lstsq(C, d, rcond=None)
+                # A full row rank matrix admits every right-hand side.
+                # A residual at rounding scale also cannot prove infeasibility.
+                rounding = (
+                    np.finfo(float).eps * max(C.shape) * (np.abs(C) @ np.abs(check) + np.abs(d))
+                )
+                if check_rank == len(C) or np.all(
+                    np.abs(C @ check - d) <= feasibility_atol + rounding
+                ):
+                    raise NumericalError("constraint residual exceeds numerical tolerance")
                 raise InfeasibleError("inconsistent equality constraints")
             free = z.shape[1]
             beta = base
             data_rank = solve_rank = 0
             if free:
                 root = np.sqrt(weights.to_numpy(dtype=float))
-                a = root[:, None] * (x @ z)
-                # When constraints span every exposure, X @ Z can be pure
-                # roundoff. A relative threshold on that product alone would
-                # identify a nonexistent factor and return huge coefficients.
-                noise = 0.0
+                projected = x @ z
                 if len(C):
-                    noise = np.finfo(float).eps * p * np.linalg.norm(root[:, None] * x)
-
+                    # Suppress cancellation noise in X @ Z entry by entry.
+                    # A huge column fixed by C must not mask a well-resolved
+                    # free column or a genuine contribution from ridge.
+                    noise = (np.finfo(float).eps * p * np.abs(x)) @ np.abs(z)
+                    projected[np.abs(projected) <= noise] = 0.0
+                a = root[:, None] * projected
                 b = root * (target - x @ base)
                 if ridge:
-                    data_rank = len(_svd(a, rank_rtol, noise)[1])
+                    data_rank = len(_svd(a, rank_rtol)[1])
                     scale = np.sqrt(ridge) * mask
                     a = np.vstack((a, scale[:, None] * z))
                     b = np.concatenate((b, -scale * base))
-                u, s, v, _ = _svd(a, rank_rtol, noise)
+                u, s, v, _ = _svd(a, rank_rtol)
                 solve_rank = len(s)
                 if not ridge:
                     data_rank = solve_rank

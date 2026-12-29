@@ -12,13 +12,18 @@ from quant_core._validate import (
     require_dataframe,
     require_no_inf,
     require_positive_integer,
+    require_real_numeric,
+    require_unique_axis,
 )
 
 
 def _panel(x: pd.DataFrame) -> np.ndarray:
     require_dataframe(x)
-    if not x.index.is_unique or not x.index.is_monotonic_increasing or not x.columns.is_unique:
+    require_unique_axis(x.index)
+    require_unique_axis(x.columns)
+    if not x.index.is_monotonic_increasing:
         raise ValueError("require unique assets and strictly increasing dates")
+    require_real_numeric(x)
     require_no_inf(x)
     return x.to_numpy(dtype=float, na_value=np.nan)
 
@@ -60,8 +65,16 @@ def group_forward_returns(
         valid = count >= min_observations
         if missing == "propagate":
             valid &= count == member.sum(axis=1)
-        total = np.sum(values, axis=1, where=observed)
-        result[group] = np.divide(total, count, out=np.full(len(groups), np.nan), where=valid)
+        with np.errstate(over="ignore", invalid="ignore"):
+            total = np.sum(values, axis=1, where=observed)
+        average = np.divide(total, count, out=np.full(len(groups), np.nan), where=valid)
+        # Recompute only overflowed sums. A finite sample's average is bounded
+        # by the largest absolute observation even when the sum is not.
+        for i in np.flatnonzero(valid & ~np.isfinite(total)):
+            row = values[i, observed[i]]
+            scale = np.max(np.abs(row))
+            average[i] = (row / scale).mean() * scale
+        result[group] = average
     return pd.DataFrame(result, index=groups.index)
 
 
@@ -127,6 +140,7 @@ def familywise_adjust(
     Supply one finite vector in [0,1]. If given, total_trials counts the
     full family, treating additional unreported tests as p=1.
     """
+    require_real_numeric(p_values, "p_values")
     p = np.asarray(p_values, dtype=float)
     if p.ndim != 1 or not ((p >= 0) & (p <= 1)).all():
         raise ValueError("expected a finite vector of probabilities")

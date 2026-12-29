@@ -33,6 +33,23 @@ def require_series_or_dataframe(x: object, name: str = "x") -> None:
         raise TypeError(f"{name} must be a pandas Series or DataFrame, got {type(x).__name__}")
 
 
+def axes_equal(left: pd.Index, right: pd.Index) -> bool:
+    """Compare labels without rounding integer identifiers into floating keys."""
+    if left is right:
+        return True
+    if not left.equals(right):
+        return False
+    if (
+        left.dtype == right.dtype
+        and not isinstance(left, pd.MultiIndex)
+        and not isinstance(right, pd.MultiIndex)
+    ):
+        return True
+    # Index.equals can silently coerce integers to float64, also within a
+    # MultiIndex. Box only heterogeneous axes and compare full tuple keys.
+    return left.to_flat_index().astype(object).equals(right.to_flat_index().astype(object))
+
+
 def require_aligned(*panels: Panel, names: Sequence[str] = ()) -> None:
     """Every argument must be the same shape-kind -- either all
     ``pd.Series`` sharing the same index, or all ``pd.DataFrame`` sharing
@@ -57,18 +74,18 @@ def require_aligned(*panels: Panel, names: Sequence[str] = ()) -> None:
                 f"{type(p).__name__}; all inputs must be the same shape "
                 "(all Series, or all DataFrame)"
             )
-        if not first.index.equals(p.index):
+        if not axes_equal(first.index, p.index):
             raise AlignmentError(f"{label} is not aligned to {labels[0]} (index differs)")
         if (
             isinstance(first, pd.DataFrame)
             and isinstance(p, pd.DataFrame)
-            and not first.columns.equals(p.columns)
+            and not axes_equal(first.columns, p.columns)
         ):
             raise AlignmentError(f"{label} is not aligned to {labels[0]} (columns differ)")
 
 
 def require_same_index(a: pd.Series, b: pd.Series, *, a_name: str = "a", b_name: str = "b") -> None:
-    if not a.index.equals(b.index):
+    if not axes_equal(a.index, b.index):
         from quant_core.exceptions import AlignmentError
 
         raise AlignmentError(f"{a_name} and {b_name} have different indices")
@@ -202,3 +219,42 @@ def require_unique_axis(axis: pd.Index) -> None:
     """Require unambiguous labels, including all levels of a MultiIndex."""
     if not axis.is_unique or any(axis.get_level_values(i).hasnans for i in range(axis.nlevels)):
         raise ValueError("expected unique nonmissing axis labels")
+
+
+def require_real_numeric(x: object, name: str = "x") -> None:
+    """Check before converting to float, preserving nullable real observations.
+
+    Reject implicit coercion of strings, timestamps, booleans and complex
+    values. Finiteness and the handling of missing data are separate checks.
+    """
+    from decimal import Decimal
+    from numbers import Real
+
+    if isinstance(x, pd.DataFrame):
+        if all(getattr(dtype, "kind", None) in ("i", "u", "f") for dtype in x.dtypes):
+            return
+        for _, column in x.items():
+            require_real_numeric(column, name)
+        return
+    if isinstance(x, pd.Series):
+        if getattr(x.dtype, "kind", None) in ("i", "u", "f"):
+            return
+        arr = x.to_numpy()
+    elif isinstance(x, np.ndarray):
+        arr = x
+    else:
+        # Preserve mixed Python inputs such as [True, 1.] for validation.
+        arr = np.asarray(x, dtype=object)
+    if arr.dtype.kind in "iuf":
+        return
+    if arr.dtype.kind == "O":
+        for value in arr.flat:
+            if value is None or value is pd.NA:
+                continue
+            if isinstance(value, (bool, np.bool_, np.timedelta64)) or not isinstance(
+                value, (Real, Decimal)
+            ):
+                break
+        else:
+            return
+    raise TypeError(f"{name} must contain real numeric values")

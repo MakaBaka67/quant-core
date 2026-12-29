@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # include the v2.0.0 baseline for the compatibility check
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -46,7 +48,9 @@ jobs:
       - name: migration catalog is in sync with the public API
         run: python scripts/check_catalog.py
       - name: public signature surface matches docs/api-snapshot.txt
-        run: python scripts/check_api_snapshot.py
+        run: |
+          git show v2.0.0:docs/api-snapshot.txt > "$RUNNER_TEMP/quant-core-v2-api.txt"
+          python scripts/check_api_snapshot.py --baseline "$RUNNER_TEMP/quant-core-v2-api.txt"
 
   # The cross-version safety net: every numeric-semantics promise in
   # docs/versioning.md is only as good as the range of numpy/pandas/Python
@@ -217,7 +221,10 @@ jobs:
       # deliberately never installs cvxpy (it proves the zero-dependency
       # path), so this is the only job that actually exercises them.
       - name: run solver-dependent portfolio tests
-        run: pytest tests/unit/portfolio tests/property/portfolio tests/golden/test_portfolio.py tests/integration/test_v3_paths.py -v
+        run: >-
+          pytest tests/unit/portfolio tests/property/portfolio tests/golden/test_portfolio.py
+          tests/integration/test_v3_paths.py tests/unit/test_v3_capital_hardening.py
+          tests/unit/test_redteam_audit_regressions.py::test_portfolio_optimization_wraps_cvxpy_solver_error_as_numerical_error -v
       - name: migration catalog source paths are real (check B)
         if: steps.oracle_token.outputs.value == 'true'
         env:

@@ -10,6 +10,7 @@ from numbers import Integral, Real
 import numpy as np
 import pandas as pd
 
+from quant_core._validate import axes_equal
 from quant_core.exceptions import AlignmentError
 
 
@@ -34,9 +35,11 @@ def net_trade_quantities(
     if (
         isinstance(deltas, pd.Series)
         and isinstance(asset_keys, pd.Series)
-        and not deltas.index.equals(asset_keys.index)
+        and not axes_equal(deltas.index, asset_keys.index)
     ):
         raise AlignmentError("request rows differ")
+    if isinstance(deltas, pd.DataFrame) or isinstance(asset_keys, pd.DataFrame):
+        raise TypeError("quantities and keys must be vectors")
     if isinstance(asset_keys, (str, bytes)) or len(deltas) != len(asset_keys):
         raise ValueError("asset key count mismatch")
     keys = pd.Index(list(asset_keys), dtype=object, tupleize_cols=False)
@@ -65,8 +68,14 @@ def net_trade_quantities(
             b, s = math.fsum(buys[key]), math.fsum(sells[key])
             net = math.fsum([*buys[key], *(-v for v in sells[key])])
         rows.append((net, b + s, min(b, s)))
+    # pandas otherwise promotes every result column to float when an
+    # unrelated asset trades a fractional amount. Keep large lots exact.
+    preserve_ints = not integer and any(
+        isinstance(value, int) and abs(value) > 2**53 for row in rows for value in row
+    )
     frame = pd.DataFrame(
         rows,
+        dtype=object if preserve_ints else None,
         columns=["net", "gross", "internally_matched"],
         index=pd.Index(list(buys), dtype=object, tupleize_cols=False),
     )

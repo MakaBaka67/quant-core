@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from quant_core._validate import require_non_negative_integer, require_positive_integer
+from quant_core.exceptions import NumericalError
 
 
 def paired_moments(
@@ -44,7 +45,14 @@ def paired_moments(
             ok = (count >= min_periods) & (count > ddof)
             if not ok.any():
                 continue
+            power = np.zeros(len(count), dtype=np.int64)
             for z in (a, b):
+                # Binary rescaling preserves representable offsets without
+                # overflowing the product of the two centered norms.
+                z[~valid] = 0.0
+                shift = np.frexp(np.abs(z).max(axis=0))[1]
+                np.ldexp(z, -shift, out=z)
+                power += shift
                 # Subtract an observed origin before averaging high-offset data.
                 origin = z[valid.argmax(axis=0), np.arange(z.shape[1])]
                 z -= origin
@@ -53,7 +61,13 @@ def paired_moments(
                 z[~valid] = 0
             xy = np.einsum("ij,ij->j", a, b)
             norm = np.linalg.norm(a, axis=0) * np.linalg.norm(b, axis=0)
-            np.divide(xy, count - int(ddof), where=ok, out=cov[i, block])
+            target = cov[i, block]
+            np.divide(xy, count - int(ddof), where=ok, out=target)
+            with np.errstate(over="raise", invalid="raise", under="ignore"):
+                try:
+                    np.ldexp(target, power, out=target, where=ok)
+                except FloatingPointError as exc:
+                    raise NumericalError("covariance outside float64 range") from exc
             np.divide(xy, norm, where=ok & (norm > 0), out=corr[i, block])
     np.clip(corr, -1, 1, out=corr)
     return cov, corr

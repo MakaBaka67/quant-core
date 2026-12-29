@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from quant_core._validate import require_dataframe, require_unique_axis
+from quant_core.timeseries.alignment import _age_ticks, _incomplete_keys
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,25 @@ class RevisionSelection:
     selected_time: pd.Series
     age: pd.Series
     reason: pd.Series
+
+
+def _elapsed(query: pd.arrays.DatetimeArray, stamp: pd.Series) -> pd.Series:
+    try:
+        return pd.Series(query - stamp.array, index=stamp.index)
+    except OverflowError:
+        # Two valid instants can be over 292 years apart. Coarsen units only
+        # if every selected age is still representable exactly.
+        valid = stamp.notna().to_numpy()
+        ticks = query.asi8[valid].astype(np.uint64) - stamp.array.asi8[valid].astype(np.uint64)
+        units = ("ns", "us", "ms", "s")
+        for unit in units[units.index(query.unit) + 1 :]:
+            if np.any(ticks % 1000):
+                break
+            ticks = ticks // 1000
+            values = np.full(len(stamp), np.timedelta64("NaT"), dtype=f"timedelta64[{unit}]")
+            values[valid] = ticks.astype(np.int64)
+            return pd.Series(values, index=stamp.index)
+        raise OverflowError("selected ages cannot share a lossless timedelta resolution") from None
 
 
 def revision_indexer(
@@ -61,7 +81,9 @@ def revision_indexer(
         require_dataframe(frame)
         require_unique_axis(frame.columns)
         fields = list(dict.fromkeys([*group, when, *extra]))
-        if not set(fields) <= set(frame.columns) or frame[fields].isna().any().any():
+        if not set(fields) <= set(frame.columns) or any(
+            _incomplete_keys(frame[col]) for col in fields
+        ):
             raise ValueError("absent or missing required fields")
         if not pd.api.types.is_datetime64_any_dtype(frame[when].dtype):
             raise TypeError("datetime required")
@@ -96,7 +118,7 @@ def revision_indexer(
         ]
         events_order = np.lexsort((event_ticks, key[:n]))
         queries_order = np.lexsort((query_ticks, key[n:]))
-        limit = None if max_age is None else int(max_age.as_unit(et.unit).asm8.view("i8"))
+        limit = None if max_age is None else _age_ticks(max_age, et.unit)
         cursor = 0
         active: list[tuple[int, int]] = []
         current = -1
@@ -139,5 +161,5 @@ def revision_indexer(
         .set_axis(queries.index)
     )
     stamp = pd.Series(et.take(result, allow_fill=True, fill_value=pd.NaT), index=queries.index)
-    age = pd.Series(qt - stamp.array, index=queries.index)
+    age = _elapsed(qt, stamp)
     return RevisionSelection(pos, ids, stamp, age, pd.Series(reasons, index=queries.index))
