@@ -87,9 +87,40 @@ def render() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true", help="rewrite the snapshot file")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="require every prior signature and exported name to remain available",
+    )
     args = parser.parse_args()
 
     current = render()
+    if args.baseline:
+        previous = [
+            row for row in args.baseline.read_text().splitlines() if row.startswith("quant_core.")
+        ]
+        if not previous:
+            parser.error("empty or invalid baseline")
+        rows = set(current.splitlines())
+        marker = ".__all__: "
+        exports = {
+            line.split(marker)[0]: set(line.split(marker)[1].split(", "))
+            for line in rows
+            if marker in line
+        }
+        failures = []
+        for line in previous:
+            package, sep, names = line.partition(marker)
+            if sep:
+                missing = set(names.split(", ")) - exports.get(package, set())
+                if missing:
+                    failures.append(f"{package}: missing {sorted(missing)}")
+            elif line not in rows:
+                failures.append(line)
+        if failures:
+            print("incompatible with baseline", *failures, sep="\n", file=sys.stderr)
+            return 1
+        print(f"baseline compatible: {len(previous)} prior signatures/export lists")
     if args.update:
         SNAPSHOT_PATH.write_text(current)
         print(f"wrote {SNAPSHOT_PATH.relative_to(ROOT)}")

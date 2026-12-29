@@ -217,7 +217,7 @@ jobs:
       # deliberately never installs cvxpy (it proves the zero-dependency
       # path), so this is the only job that actually exercises them.
       - name: run solver-dependent portfolio tests
-        run: pytest tests/unit/portfolio tests/property/portfolio tests/golden/test_portfolio.py -v
+        run: pytest tests/unit/portfolio tests/property/portfolio tests/golden/test_portfolio.py tests/integration/test_v3_paths.py -v
       - name: migration catalog source paths are real (check B)
         if: steps.oracle_token.outputs.value == 'true'
         env:

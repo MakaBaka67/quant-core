@@ -20,7 +20,9 @@
 
 > **1.0 边界**：`quant_core.accounting`、`quant_core.runtime` 与 `backtest.fold_events` 等事件折叠 API 已移出本库公共面；[Accounting](domains/09-accounting.md) 与 [ADR-0007](decisions/0007-thin-runtime-kernel.md) 文档仅作历史参考。
 
-## 3.0 设计提案
+## 3.0 开发与验证
+
+- [3.0.0a1 实现范围、口径变化与验证报告](v3/alpha.md)
 
 - [能力归属与首发范围](v3/design.md)
 - [接口约定与验收样例](v3/contracts.md)

@@ -48,7 +48,8 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - "3.0 设计提案":
+  - "3.0 开发与验证":
+      - 候选版实现与验证: v3/alpha.md
       - 能力归属与首发范围: v3/design.md
       - 接口约定与验收样例: v3/contracts.md
       - 实施与研究议程: v3/delivery.md

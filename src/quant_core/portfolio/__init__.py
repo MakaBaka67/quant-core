@@ -5,6 +5,7 @@ See docs/migration/inventory.md section 3, B6 (heuristics) and B17
 
 from __future__ import annotations
 
+from quant_core.portfolio.audit import constraint_residuals, lookthrough_weights
 from quant_core.portfolio.diagnostics import WeightValidationResult, validate_weights
 from quant_core.portfolio.expected_returns import (
     black_litterman_posterior,
@@ -33,6 +34,8 @@ from quant_core.portfolio.scoring import rank_weights, softmax_weights, zscore_w
 from quant_core.portfolio.weights import equal_weight, inverse_volatility_weights
 
 __all__ = [
+    "lookthrough_weights",
+    "constraint_residuals",
     "minimum_cvar_weights",
     "weight_hhi",
     "effective_holdings",

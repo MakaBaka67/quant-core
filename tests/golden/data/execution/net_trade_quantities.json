@@ -1,0 +1,33 @@
+{
+  "inputs_digest": "f9fba526331285c3",
+  "value": {
+    "__type__": "dataframe",
+    "columns": [
+      "net",
+      "gross",
+      "internally_matched"
+    ],
+    "index": [
+      "a",
+      "b",
+      "c"
+    ],
+    "values": [
+      [
+        40.0,
+        160.0,
+        60.0
+      ],
+      [
+        0.0,
+        100.0,
+        50.0
+      ],
+      [
+        -80.0,
+        80.0,
+        0.0
+      ]
+    ]
+  }
+}

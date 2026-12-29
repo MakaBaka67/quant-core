@@ -14,7 +14,28 @@ a bug fix) is always called out explicitly with what changed, why, who is
 affected, and what to do, per docs/versioning.md section 4. Everything else
 here is an interface or implementation change and carries no such warning.
 
-## [Unreleased]
+## [Unreleased] — 3.0.0a1
+
+### Numerical semantics (major)
+
+- Exact constant rows on wide strided arrays now return group zero and
+  undefined masked IC. Accumulated mean error previously created spurious
+  groups and finite correlations. Re-evaluate from the first impacted date.
+- Retain the post-v2.0.0 left-tail correction for negative Student t inputs.
+  For example, t=-10 with 120 degrees of freedom yields approximately
+  8.57e-18 instead of zero. Recheck tail decisions when upgrading.
+- To reproduce the old semantics pin v2.0.0. All 278 original signatures
+  and prior domain exports are retained.
+
+### Implementation
+
+- Explicit formation weights and coverage, IC half-life and annualized
+  ICIR, equality-constrained factor regression, look-through exposures,
+  per-constraint residuals and signed request netting.
+- Experimental revision and label-time policies and a bounded rolling
+  reference remain internal. See [qualification](docs/v3/alpha.md).
+- Encode PIT fixture times in integer nanoseconds for reproducible input
+  digests across pandas 2.2 and 2.3. Frozen output positions are unchanged.
 
 ### Added
 

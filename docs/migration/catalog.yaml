@@ -3644,3 +3644,80 @@
   consumers: []
   status: migrated
   note: Compare fractional tail mass against independent finite breakpoint enumeration.
+- api: quant_core.evaluation.formation.weighted_group_returns
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - evaluation.weighted_group_returns
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.evaluation.formation.ic_half_life
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - evaluation.ic_half_life
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.evaluation.formation.annualized_ic_ir
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - evaluation.annualized_ic_ir
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.portfolio.audit.lookthrough_weights
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - portfolio.lookthrough_weights
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.portfolio.audit.constraint_residuals
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - portfolio.constraint_residuals
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.execution.netting.net_trade_quantities
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - execution.net_trade_quantities
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.
+- api: quant_core.attribution.constrained.constrained_factor_returns
+  batch: B36
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_v3.py
+  golden:
+  - attribution.constrained_factor_returns
+  consumers: []
+  status: migrated
+  note: Explicit numerical primitive in 3.0 alpha. No downstream cutover claimed.

@@ -1,5 +1,7 @@
 # quant-core
 
+**开发分支 3.0.0a1** 包含 300 个公开数值函数。请先阅读[候选版范围与验证报告](docs/v3/alpha.md)。下文安装示例仍固定在正式版。
+
 **v2.0.0 已冻结功能。** 后续仅修复缺陷、数值或内存问题及兼容性问题。升级前请阅读[四项数值变化](CHANGELOG.md)，复现旧结果时固定到 `v1.1.0`。
 
 **量化研究与统计验证领域的 SciPy（The SciPy of Quantitative Research & Validation）。**
@@ -24,7 +26,7 @@ pip install "quant-core[solver] @ git+https://github.com/yuping322/quant-core.gi
 
 运行环境要求：Python 3.11+、NumPy >=1.26, <3、pandas >=2.2, <3。
 
-## 核心模块（278 项审计级公开函数）
+## 核心模块（v2.0.0 基线，278 项）
 
 | 模块 | 核心能力 |
 | :--- | :--- |

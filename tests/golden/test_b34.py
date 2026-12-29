@@ -15,7 +15,10 @@ def test_visibility():
     )
     assert_golden(
         "timeseries.pit_asof_indexer",
-        [events.to_dict("list"), queries.to_dict("list"), False],
+        # Serialize instants as integer nanoseconds. Timestamp boxing in to_dict
+        # varies between supported pandas versions for these 1-3 ns examples.
+        [frame.assign(t=frame.t.astype("int64")).to_dict("list") for frame in (events, queries)]
+        + [False],
         positions.astype(float),
         rtol=0,
         atol=0,

@@ -1,5 +1,7 @@
 # quant-core
 
+**Development branch · 3.0.0a1** — 300 numerical functions. See the [alpha scope and validation report](docs/v3/alpha.md). Published installation examples below remain pinned to the stable release.
+
 **v2.0.0 is feature-frozen.** Maintenance covers bugs, numerical or memory issues and compatibility. Review the [four numerical changes](CHANGELOG.md) before upgrading. Pin `v1.1.0` for historical comparisons.
 
 **The SciPy of Quantitative Research & Validation.**
@@ -24,7 +26,7 @@ pip install "quant-core[solver] @ git+https://github.com/yuping322/quant-core.gi
 
 Requires Python 3.11+, NumPy >=1.26, <3, and pandas >=2.2, <3.
 
-## Core Modules (278 Audited Public Functions)
+## Core Modules (v2.0.0 baseline, 278 functions)
 
 | Module | Scope |
 | :--- | :--- |

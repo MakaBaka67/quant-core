@@ -16,6 +16,7 @@ from quant_core.execution.cost import (
 )
 from quant_core.execution.fills import fill_at_price, participation_fill
 from quant_core.execution.liquidity import max_participation_weights
+from quant_core.execution.netting import net_trade_quantities
 from quant_core.execution.sizing import (
     filter_minimum_notional,
     round_lots,
@@ -25,6 +26,7 @@ from quant_core.execution.sizing import (
 )
 
 __all__ = [
+    "net_trade_quantities",
     "almgren_chriss_impact",
     "estimate_capacity",
     "fill_at_price",

@@ -196,3 +196,9 @@ def require_non_empty(x: pd.Series | pd.DataFrame, name: str = "x") -> None:
     or index op) that raises an unrelated, confusing error."""
     if len(x) == 0:
         raise ValueError(f"{name} must not be empty")
+
+
+def require_unique_axis(axis: pd.Index) -> None:
+    """Require unambiguous labels, including all levels of a MultiIndex."""
+    if not axis.is_unique or any(axis.get_level_values(i).hasnans for i in range(axis.nlevels)):
+        raise ValueError("expected unique nonmissing axis labels")

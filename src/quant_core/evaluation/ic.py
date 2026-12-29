@@ -227,7 +227,13 @@ def _is_constant_rows(arr: np.ndarray, valid: np.ndarray, *, tol: float = 1e-15)
     diff = np.where(valid, clean - mean[:, None], 0.0)
     var = np.einsum("ij,ij->i", diff, diff) / safe_n
     std = np.sqrt(np.maximum(var, 0.0))
-    return (counts < 2) | (std <= tol * np.maximum(1.0, np.abs(mean)))
+    # Summing a non-representable repeated fraction down a strided panel
+    # can move the mean several ulps even when all observations are identical.
+    if not arr.shape[1]:
+        return np.ones(arr.shape[0], dtype=bool)
+    first = arr[np.arange(len(arr)), valid.argmax(axis=1)]
+    exact = np.all((arr == first[:, None]) | ~valid, axis=1)
+    return (counts < 2) | exact | (std <= tol * np.maximum(1.0, np.abs(mean)))
 
 
 def _exact_rank_times_two_2d(arr: np.ndarray, valid: np.ndarray) -> np.ndarray:
