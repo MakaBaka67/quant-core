@@ -18,6 +18,13 @@ from quant_core.evaluation.benchmark import (
     treynor_ratio,
     ulcer_index,
 )
+from quant_core.evaluation.breadth import market_breadth
+from quant_core.evaluation.diagnostics import (
+    factor_rank_autocorrelation,
+    familywise_adjust,
+    group_forward_returns,
+    quantile_turnover,
+)
 from quant_core.evaluation.forward import forward_returns
 from quant_core.evaluation.ic import (
     cross_sectional_ic,
@@ -82,6 +89,11 @@ from quant_core.evaluation.stats import (
 )
 
 __all__ = [
+    "market_breadth",
+    "group_forward_returns",
+    "quantile_turnover",
+    "factor_rank_autocorrelation",
+    "familywise_adjust",
     "alpha_beta",
     "annualized_return",
     "annualized_volatility",

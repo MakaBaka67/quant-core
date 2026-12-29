@@ -1,5 +1,5 @@
 """Solver-based portfolio weight optimizers: minimum-variance, mean-variance,
-and risk-budget (risk parity) allocation.
+minimum-CVaR and risk-budget (risk parity) allocation.
 
 ``weights.py`` covers B6's closed-form seeds (``equal_weight``,
 ``inverse_volatility_weights``) but its module docstring explicitly
@@ -683,4 +683,91 @@ def risk_budget_weights(
         objective_value=objective_value,
         converged=converged,
         iterations=iterations,
+    )
+
+
+def minimum_cvar_weights(
+    scenario_returns: np.ndarray,
+    *,
+    level: float,
+    weight_bounds: tuple[float, float] = (0.0, 1.0),
+    group_membership: np.ndarray | None = None,
+    group_bounds: dict[object, tuple[float, float]] | None = None,
+    exposure_matrix: np.ndarray | None = None,
+    exposure_bounds: dict[int, tuple[float, float]] | None = None,
+    previous_weights: np.ndarray | None = None,
+    turnover_limit: float | None = None,
+    max_weights: np.ndarray | None = None,
+) -> OptimizationResult:
+    """Minimize empirical expected shortfall of losses under a unit budget.
+
+    Supply a finite (equal-probability scenarios x assets) matrix of simple
+    returns and confidence level in (0,1). Minimize eta plus mean excess loss
+    above eta divided by 1-level. This gives fractional boundary mass and
+    reduces to minimax when the tail contains less than one observation.
+    Bounds, group/factor exposures, half-L1 turnover and absolute caps follow
+    minimum_variance_weights. No fees or return forecasts are inferred.
+
+    Requires the optional solver extra. Rejects inaccurate solutions,
+    residuals above 1e-6 and inconsistent objective values. Returns loss
+    in input return units; equally optimal portfolios need not be unique.
+    """
+    from quant_core.risk.tail import _tail_mass, scenario_expected_shortfall
+
+    r = np.asarray(scenario_returns, dtype=float)
+    if r.ndim != 2 or not r.size:
+        raise ValueError("scenario_returns must be a nonempty matrix")
+    require_finite(r, "scenario_returns")
+    _require_weight_bounds(weight_bounds)
+    t, n = r.shape
+    mass = _tail_mass(t, level)
+    if exposure_matrix is not None and np.ndim(exposure_matrix) != 2:
+        raise ValueError("exposure_matrix must be two-dimensional")
+    try:
+        import cvxpy as cp
+    except ImportError as exc:
+        raise NumericalError(f"minimum_cvar_weights requires cvxpy; {_SOLVER_HINT}") from exc
+
+    scale = float(np.abs(r).max()) or 1.0
+    w = cp.Variable(n)
+    eta = cp.Variable()
+    excess = cp.Variable(t, nonneg=True)
+    constraints = [
+        cp.sum(w) == 1,
+        w >= weight_bounds[0],
+        w <= weight_bounds[1],
+        excess >= -(r / scale) @ w - eta,
+    ]
+    constraints += _extra_constraints(
+        cp,
+        w,
+        1.0,
+        n,
+        group_membership=group_membership,
+        group_bounds=group_bounds,
+        exposure_matrix=exposure_matrix,
+        exposure_bounds=exposure_bounds,
+        previous_weights=previous_weights,
+        turnover_limit=turnover_limit,
+        max_weights=max_weights,
+    )
+    problem = cp.Problem(cp.Minimize(eta + cp.sum(excess) / mass), constraints)
+    try:
+        problem.solve()
+    except cp.error.SolverError as exc:
+        raise NumericalError(f"minimum_cvar_weights: solver failed ({exc})") from exc
+    if problem.status == cp.INFEASIBLE:
+        raise InfeasibleError("minimum_cvar_weights: infeasible constraints")
+    if problem.status != cp.OPTIMAL or w.value is None:
+        raise NumericalError(f"minimum_cvar_weights: solver status {problem.status!r}")
+    for constraint in constraints:
+        violation = np.asarray(constraint.violation())
+        if not np.all(np.isfinite(violation)) or np.any(violation > 1e-6):
+            raise NumericalError("minimum_cvar_weights: constraint violation")
+    weights = np.asarray(w.value, dtype=float)
+    loss = scenario_expected_shortfall((r / scale) @ weights, level=level)
+    if not np.isclose(loss, _solver_scalar(problem.value), atol=1e-6, rtol=1e-6):
+        raise NumericalError("minimum_cvar_weights: inconsistent tail loss")
+    return OptimizationResult(
+        weights=weights, objective_value=_solver_scalar(loss * scale), converged=True, iterations=0
     )

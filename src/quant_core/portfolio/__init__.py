@@ -11,10 +11,18 @@ from quant_core.portfolio.expected_returns import (
     ewma_expected_return,
     historical_mean_return,
 )
+from quant_core.portfolio.holdings import (
+    active_share,
+    drift_weights,
+    effective_holdings,
+    weight_hhi,
+    weight_overlap,
+)
 from quant_core.portfolio.hrp import hierarchical_risk_parity_weights
 from quant_core.portfolio.optimization import (
     maximum_sharpe_weights,
     mean_variance_weights,
+    minimum_cvar_weights,
     minimum_variance_weights,
     risk_budget_weights,
     tracking_error_weights,
@@ -25,6 +33,12 @@ from quant_core.portfolio.scoring import rank_weights, softmax_weights, zscore_w
 from quant_core.portfolio.weights import equal_weight, inverse_volatility_weights
 
 __all__ = [
+    "minimum_cvar_weights",
+    "weight_hhi",
+    "effective_holdings",
+    "weight_overlap",
+    "active_share",
+    "drift_weights",
     "WeightValidationResult",
     "black_litterman_posterior",
     "ewma_expected_return",

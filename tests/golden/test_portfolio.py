@@ -268,3 +268,28 @@ def test_golden_validate_weights():
         rtol=RTOL,
         atol=ATOL,
     )
+
+
+def test_golden_minimum_cvar_weights():
+    from quant_core.portfolio import minimum_cvar_weights
+
+    pytest.importorskip("cvxpy")
+    r = np.array([[-0.1, 0.0], [0.0, -0.2], [0.1, 0.2]])
+    result = minimum_cvar_weights(r, level=0.9)
+    assert_golden(
+        "portfolio.minimum_cvar_weights",
+        [r.tolist(), 0.9],
+        list(result.weights),
+        rtol=SOLVER_RTOL,
+        atol=SOLVER_ATOL,
+    )
+
+
+def test_golden_scenario_expected_shortfall():
+    from quant_core.risk import scenario_expected_shortfall
+
+    r = np.array([-0.1, -0.04, -0.04, 0.5])
+    loss = scenario_expected_shortfall(r, level=0.625)
+    assert_golden(
+        "risk.scenario_expected_shortfall", [r.tolist(), 0.625], loss, rtol=1e-12, atol=1e-14
+    )

@@ -91,7 +91,7 @@ class OptimizationResult:
         The optimizer's objective at ``weights`` (portfolio variance for
         minimum-variance and risk-budget weights; the mean-variance
         utility ``w'mu - 0.5*risk_aversion*w'Sigma*w`` for mean-variance
-        weights).
+        weights, or fractional-tail loss for minimum-CVaR weights).
     converged : bool
         Whether the solver reported a clean optimum, as opposed to an
         inaccurate/degraded one.

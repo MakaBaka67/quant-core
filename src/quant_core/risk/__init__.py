@@ -24,8 +24,12 @@ from quant_core.risk.exposure import (
     stress_pnl,
     tracking_error,
 )
+from quant_core.risk.structure import leading_eigenvalue_share
+from quant_core.risk.tail import scenario_expected_shortfall
 
 __all__ = [
+    "scenario_expected_shortfall",
+    "leading_eigenvalue_share",
     "constant_correlation_shrinkage",
     "effective_sample_size",
     "eigenfactor_adjust",

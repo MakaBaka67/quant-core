@@ -5,6 +5,7 @@ See docs/migration/inventory.md section 3, B9 and Batch 19.
 
 from __future__ import annotations
 
+from quant_core.timeseries.alignment import pit_asof_indexer
 from quant_core.timeseries.calendar import shift_sessions
 from quant_core.timeseries.pit import (
     mask_before_disclosure,
@@ -28,6 +29,7 @@ from quant_core.timeseries.validate import (
 )
 
 __all__ = [
+    "pit_asof_indexer",
     "adjust_for_dividends",
     "adjust_for_splits",
     "date_range_mask",

@@ -1,0 +1,16 @@
+{
+  "inputs_digest": "124bf918a81d213f",
+  "value": {
+    "__type__": "series",
+    "index": [
+      "0",
+      "1",
+      "2"
+    ],
+    "values": [
+      0.5,
+      1.0,
+      0.0
+    ]
+  }
+}

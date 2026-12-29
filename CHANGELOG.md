@@ -14,6 +14,19 @@ a bug fix) is always called out explicitly with what changed, why, who is
 affected, and what to do, per docs/versioning.md section 4. Everything else
 here is an interface or implementation change and carries no such warning.
 
+## [Unreleased]
+
+### Added
+
+- Scenario expected shortfall with fractional boundary weights and optional
+  minimum-CVaR optimization under portfolio constraints.
+- Backward event matching with explicit visibility boundaries and expiry.
+- Group forward returns, membership turnover, rank persistence and
+  Holm/Bonferroni family-wise corrections.
+- Cross-sectional WLS, breadth, first-component variance share, active
+  share, weight overlap, concentration, effective holdings and weight drift.
+  These are opt-in functions. No existing numerical defaults have changed.
+
 ## [2.0.0] - 2026-12-28
 
 This maintenance release changes numerical results in four cases. Public

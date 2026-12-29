@@ -3479,3 +3479,168 @@
   status: migrated
   note: Added in v1.1.0 consolidating deterministic bisection implied-volatility inversion.
 
+- api: quant_core.timeseries.alignment.pit_asof_indexer
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - timeseries.pit_asof_indexer
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.portfolio.holdings.weight_hhi
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - portfolio.weight_hhi
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.portfolio.holdings.effective_holdings
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - portfolio.effective_holdings
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.portfolio.holdings.weight_overlap
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - portfolio.weight_overlap
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.portfolio.holdings.active_share
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - portfolio.active_share
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.portfolio.holdings.drift_weights
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - portfolio.drift_weights
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.evaluation.diagnostics.group_forward_returns
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - evaluation.group_forward_returns
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.evaluation.diagnostics.quantile_turnover
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - evaluation.quantile_turnover
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.evaluation.diagnostics.factor_rank_autocorrelation
+  batch: B34
+  source: []
+  oracle: scipy
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - evaluation.factor_rank_autocorrelation
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.evaluation.diagnostics.familywise_adjust
+  batch: B34
+  source: []
+  oracle: statsmodels
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - evaluation.familywise_adjust
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.attribution.cross_section.cross_sectional_wls
+  batch: B34
+  source: []
+  oracle: statsmodels
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - attribution.cross_sectional_wls
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.risk.structure.leading_eigenvalue_share
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - risk.leading_eigenvalue_share
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.evaluation.breadth.market_breadth
+  batch: B34
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_b34.py
+  golden:
+  - evaluation.market_breadth
+  consumers: []
+  status: migrated
+  note: New stateless primitive. No consumer migration claimed.
+- api: quant_core.risk.tail.scenario_expected_shortfall
+  batch: B35
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_scenario_tail.py
+  golden:
+  - risk.scenario_expected_shortfall
+  consumers: []
+  status: migrated
+  note: Compare fractional tail mass against independent finite breakpoint enumeration.
+- api: quant_core.portfolio.optimization.minimum_cvar_weights
+  batch: B35
+  source: []
+  oracle: manual
+  oracle_tests:
+  - tests/differential/test_scenario_tail.py
+  golden:
+  - portfolio.minimum_cvar_weights
+  consumers: []
+  status: migrated
+  note: Compare fractional tail mass against independent finite breakpoint enumeration.

@@ -1,0 +1,29 @@
+{
+  "inputs_digest": "0f5a5ac9953a6d35",
+  "value": {
+    "__type__": "dataframe",
+    "columns": [
+      "1",
+      "2"
+    ],
+    "index": [
+      "0",
+      "1",
+      "2"
+    ],
+    "values": [
+      [
+        null,
+        null
+      ],
+      [
+        0.5,
+        0.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ]
+  }
+}
